@@ -1,26 +1,43 @@
 // 拓扑页（默认首页，M0 最小实现，见 08 §3.1）：左侧区域树 + 中间 SVG 画布 + 右侧设备抽屉（Drawer）。
+// 设计人员（topology:design）可在画布上手工连线：点击“新增连线”进入连线模式，依次点选源设备与目的设备，
+// 在弹窗中填写可选端口后保存；点击已有手工连线可编辑端口 / 状态或删除。按 Esc 取消连线模式。
 
-import { useMemo, useState } from 'react';
-import { Alert, Button, Empty, Space, Spin, Typography } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, App as AntdApp, Button, Empty, Space, Spin, Typography } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, describeError } from '../../shared/api/http';
-import type { DeviceView, PageResult, TopologyView } from '../../shared/api/types';
+import type { DeviceView, PageResult, TopologyLinkView, TopologyView } from '../../shared/api/types';
 import { StatusBadge } from '../../shared/components/StatusBadge';
 import { deviceStatusMeta } from '../../shared/utils/status';
+import { useAuth } from '../../shared/auth/AuthContext';
 import { useSite } from '../../app/SiteContext';
 import { DeviceDrawer } from '../device/DeviceDrawer';
 import { AreaTree } from './AreaTree';
+import { LinkFormModal } from './LinkFormModal';
+import { findExistingManualLink, isManualLink } from './linkHelpers';
 import { TopologyCanvas, type CollapsedAreaBadge } from './TopologyCanvas';
 import { deviceIdsInArea, layoutNodes, NODE_WIDTH } from './layout';
 
+type LinkDialog =
+  | { mode: 'create'; srcId: string; dstId: string }
+  | { mode: 'edit'; linkId: string };
+
 export function TopologyPage() {
   const { selectedSiteId, selectedSite } = useSite();
+  const { hasPermission } = useAuth();
+  const canDesign = hasPermission('topology:design');
+  const { message } = AntdApp.useApp();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [showPorts, setShowPorts] = useState(false);
+  const [linkMode, setLinkMode] = useState(false);
+  const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
+  const [linkDialog, setLinkDialog] = useState<LinkDialog | null>(null);
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
 
   const selectedDeviceId = searchParams.get('deviceId');
 
@@ -39,6 +56,100 @@ export function TopologyPage() {
   const devices = useMemo(() => devicesQuery.data?.items ?? [], [devicesQuery.data]);
   const devicesById = useMemo(() => new Map(devices.map((d) => [d.id, d])), [devices]);
   const areas = topology?.areas ?? [];
+  const nodeNameById = useMemo(() => new Map((topology?.nodes ?? []).map((n) => [n.deviceId, n.name])), [topology]);
+
+  // 连线模式下按 Esc 取消（弹窗打开时由弹窗自身处理 Esc）
+  useEffect(() => {
+    if (!linkMode || linkDialog) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLinkMode(false);
+        setLinkSourceId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [linkMode, linkDialog]);
+
+  // 站点切换时退出连线模式并清空连线相关状态
+  useEffect(() => {
+    setLinkMode(false);
+    setLinkSourceId(null);
+    setLinkDialog(null);
+    setSelectedLinkId(null);
+  }, [selectedSiteId]);
+
+  const startLinkMode = () => {
+    setLinkSourceId(null);
+    setSelectedLinkId(null);
+    setLinkMode(true);
+  };
+
+  const cancelLinkMode = () => {
+    setLinkMode(false);
+    setLinkSourceId(null);
+  };
+
+  /** 连线模式下依次点选源设备与目的设备。 */
+  const pickLinkNode = (deviceId: string) => {
+    if (!topology) {
+      return;
+    }
+    if (!linkSourceId) {
+      setLinkSourceId(deviceId);
+      return;
+    }
+    if (linkSourceId === deviceId) {
+      setLinkSourceId(null);
+      message.info('已取消源设备选择，请重新点击源设备');
+      return;
+    }
+    const existing = findExistingManualLink(topology.links, linkSourceId, deviceId);
+    if (existing) {
+      setLinkSourceId(null);
+      message.warning('这两台设备之间已存在手工连线，请点击该连线进行编辑或删除');
+      return;
+    }
+    setLinkDialog({ mode: 'create', srcId: linkSourceId, dstId: deviceId });
+  };
+
+  /** 点击已有连线：手工连线可编辑 / 删除，其余连线暂只提示。 */
+  const selectLink = (link: TopologyLinkView) => {
+    if (!isManualLink(link)) {
+      message.info('该连线不是手工连线，暂不支持在界面上编辑');
+      return;
+    }
+    setSelectedLinkId(link.id);
+    setLinkDialog({ mode: 'edit', linkId: link.id });
+  };
+
+  const closeLinkDialog = () => {
+    setLinkDialog(null);
+    setSelectedLinkId(null);
+  };
+
+  const onLinkSaved = () => {
+    closeLinkDialog();
+    cancelLinkMode();
+    void queryClient.invalidateQueries({ queryKey: ['topology'] });
+  };
+
+  // 当前连线弹窗对应的两端设备与连线对象
+  let dialogSrcId: string | null = null;
+  let dialogDstId: string | null = null;
+  let dialogLink: TopologyLinkView | null = null;
+  if (linkDialog?.mode === 'create') {
+    dialogSrcId = linkDialog.srcId;
+    dialogDstId = linkDialog.dstId;
+  } else if (linkDialog?.mode === 'edit') {
+    dialogLink = topology?.links.find((l) => l.id === linkDialog.linkId) ?? null;
+    if (dialogLink) {
+      dialogSrcId = dialogLink.srcDeviceId;
+      dialogDstId = dialogLink.dstDeviceId;
+    }
+  }
 
   // 区域筛选 + 折叠区域后的可见设备集合（null 表示全部可见）
   const visibleDeviceIds = useMemo<Set<string> | null>(() => {
@@ -205,6 +316,18 @@ export function TopologyPage() {
               清除区域筛选
             </Button>
           )}
+          {canDesign && (
+            <Button size="small" type={linkMode ? 'primary' : 'default'} onClick={() => (linkMode ? cancelLinkMode() : startLinkMode())}>
+              {linkMode ? '退出连线模式' : '新增连线'}
+            </Button>
+          )}
+          {canDesign && linkMode && (
+            <Typography.Text type="secondary">
+              {linkSourceId
+                ? `源设备：${nodeNameById.get(linkSourceId) ?? linkSourceId}，请点击目的设备（Esc 取消）`
+                : '连线模式：请依次点击源设备、目的设备（Esc 取消）'}
+            </Typography.Text>
+          )}
         </Space>
         <div style={{ flex: 1, minHeight: 0 }}>
           <TopologyCanvas
@@ -218,6 +341,11 @@ export function TopologyPage() {
             onOpenDetail={(id) => navigate(`/devices?siteId=${encodeURIComponent(selectedSiteId)}&deviceId=${encodeURIComponent(id)}`)}
             onTogglePorts={() => setShowPorts((v) => !v)}
             onExpandArea={toggleCollapse}
+            linkMode={canDesign && linkMode}
+            linkSourceId={linkSourceId}
+            onPickLinkNode={canDesign ? pickLinkNode : undefined}
+            selectedLinkId={selectedLinkId}
+            onSelectLink={canDesign ? selectLink : undefined}
           />
         </div>
       </div>
@@ -227,6 +355,20 @@ export function TopologyPage() {
         timeZone={selectedSite?.timezone}
         onClose={() => openDevice(null)}
       />
+      {linkDialog && dialogSrcId && dialogDstId && selectedSiteId && (
+        <LinkFormModal
+          open
+          mode={linkDialog.mode}
+          siteId={selectedSiteId}
+          srcDeviceId={dialogSrcId}
+          srcDeviceName={nodeNameById.get(dialogSrcId) ?? dialogSrcId}
+          dstDeviceId={dialogDstId}
+          dstDeviceName={nodeNameById.get(dialogDstId) ?? dialogDstId}
+          link={dialogLink}
+          onCancel={closeLinkDialog}
+          onSaved={onLinkSaved}
+        />
+      )}
     </div>
   );
 }

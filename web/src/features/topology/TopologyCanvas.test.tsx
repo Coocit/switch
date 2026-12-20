@@ -131,3 +131,52 @@ describe('TopologyCanvas', () => {
     expect(onExpandArea).toHaveBeenCalledWith('a1');
   });
 });
+
+describe('TopologyCanvas 手工连线交互', () => {
+  it('连线模式下点击节点选择端点而不打开设备抽屉，已选源设备高亮', () => {
+    const onPickLinkNode = vi.fn();
+    const props = renderCanvas({ linkMode: true, linkSourceId: 'd1', onPickLinkNode });
+    const nodes = screen.getAllByTestId('topology-node');
+    expect(nodes[0]).toHaveAttribute('data-link-source', 'true');
+    expect(nodes[1]).toHaveAttribute('data-link-source', 'false');
+    fireEvent.click(nodes[1]);
+    expect(onPickLinkNode).toHaveBeenCalledWith('d2');
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(props.onOpenDetail).not.toHaveBeenCalled();
+  });
+
+  it('非连线模式下点击节点仍打开设备抽屉，且不触发端点选择', () => {
+    const onPickLinkNode = vi.fn();
+    const props = renderCanvas({ onPickLinkNode });
+    const nodes = screen.getAllByTestId('topology-node');
+    expect(nodes[0]).toHaveAttribute('data-link-source', 'false');
+    fireEvent.click(nodes[0]);
+    expect(props.onSelect).toHaveBeenCalledWith('d1');
+    expect(onPickLinkNode).not.toHaveBeenCalled();
+  });
+
+  it('连线模式下双击节点不进入设备详情', () => {
+    const props = renderCanvas({ linkMode: true, onPickLinkNode: vi.fn() });
+    fireEvent.doubleClick(screen.getAllByTestId('topology-node')[0]);
+    expect(props.onOpenDetail).not.toHaveBeenCalled();
+  });
+
+  it('提供 onSelectLink 时连线可点击选中并高亮，含透明加宽命中线', () => {
+    const onSelectLink = vi.fn();
+    renderCanvas({ onSelectLink, selectedLinkId: 'l2' });
+    const links = screen.getAllByTestId('topology-link');
+    expect(links[0]).toHaveAttribute('data-selected', 'false');
+    expect(links[1]).toHaveAttribute('data-selected', 'true');
+    expect(screen.getAllByTestId('topology-link-hit')).toHaveLength(2);
+    fireEvent.click(links[0]);
+    expect(onSelectLink).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1' }));
+  });
+
+  it('未提供 onSelectLink 时连线不可点击、不渲染命中线', () => {
+    renderCanvas();
+    expect(screen.queryAllByTestId('topology-link-hit')).toHaveLength(0);
+    const links = screen.getAllByTestId('topology-link');
+    fireEvent.click(links[0]);
+    expect(screen.getAllByTestId('topology-link')[0]).toHaveAttribute('data-selected', 'false');
+  });
+});
