@@ -43,6 +43,20 @@ netops:
     kek: ${NETOPS_KEK:}
     jwt-secret: ${NETOPS_JWT_SECRET:}
     jwt-ttl-ms: 28800000
+  tunnel:
+    # ssh_tunnel 站点（center_dials）：采集器回环 HTTPS 的 CA 证书（PEM）；未配置且未开启 insecure-skip-verify 时不建链
+    ca-file: ${NETOPS_TUNNEL_CA_FILE:}
+    # 仅开发联调：跳过采集器证书校验，生产环境禁止开启
+    insecure-skip-verify: ${NETOPS_TUNNEL_INSECURE_SKIP_VERIFY:false}
+    # 同步间隔（毫秒）；同步失败按 keepaliveCountMax 断开重连，建链失败按 2、4、8… 秒退避
+    sync-interval-ms: 15000
+    connect-timeout-ms: 10000
+    request-timeout-ms: 15000
+    # 单轮最多连续拉取次数（隧道恢复后补传本地队列）
+    max-drain-rounds: 20
+    # 采集器时钟偏差告警阈值（毫秒）
+    clock-skew-warn-ms: 2000
+    max-backoff-ms: 60000
 
 springdoc:
   api-docs:

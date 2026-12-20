@@ -2,6 +2,7 @@ package com.netops.platform.api.schedule;
 
 import com.netops.platform.core.collector.CollectorService;
 import com.netops.platform.core.monitor.MonitorService;
+import com.netops.platform.core.tunnel.TunnelManager;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 周期调度（默认每 5 秒）：站点档位切换检测与事件推送、设备离线判定与告警、已恢复告警归档、采集器心跳超时离线。
+ * 周期调度（默认每 5 秒）：站点档位切换检测与事件推送、设备离线判定与告警、已恢复告警归档、采集器心跳超时离线、隧道对账与同步。
  * 各步骤相互隔离，单步失败只记录日志，不影响其它步骤与下一次调度。
  */
 @Component
@@ -22,13 +23,15 @@ public class MonitorScheduler {
 
     private final MonitorService monitor;
     private final CollectorService collectors;
+    private final TunnelManager tunnels;
     private final Clock clock;
     private final long collectorStaleMs;
 
-    public MonitorScheduler(MonitorService monitor, CollectorService collectors, Clock clock,
+    public MonitorScheduler(MonitorService monitor, CollectorService collectors, TunnelManager tunnels, Clock clock,
                             @Value("${netops.collector.stale-ms:90000}") long collectorStaleMs) {
         this.monitor = monitor;
         this.collectors = collectors;
+        this.tunnels = tunnels;
         this.clock = clock;
         this.collectorStaleMs = Math.max(1000L, collectorStaleMs);
     }
@@ -65,6 +68,11 @@ public class MonitorScheduler {
             }
         } catch (RuntimeException e) {
             log.error("采集器超时离线检测失败：{}", e.toString());
+        }
+        try {
+            tunnels.tick();
+        } catch (RuntimeException e) {
+            log.error("隧道管理器调度失败：{}", e.toString());
         }
     }
 }

@@ -102,6 +102,8 @@ class PlatformApiIntegrationTest {
     private MonitorService monitor;
     @Autowired
     private EventWebSocketHandler wsHandler;
+    @Autowired
+    private com.netops.platform.core.tunnel.TunnelManager tunnelManager;
 
     // 跨用例共享的数据（按 @Order 顺序建立）
     private static String adminToken;
@@ -1838,5 +1840,86 @@ class PlatformApiIntegrationTest {
         ResponseEntity<JsonNode> plain = sendResults(collectorId, collectorToken, plainResult);
         assertOk(plain);
         assertEquals(1, data(plain).get("accepted").asInt());
+    }
+    @Test
+    @Order(19)
+    void secretsAndTunnelSiteToken() {
+        String t = admin();
+        String viewer = loginToken("viewer1", USER_PASSWORD);
+        // 无 setting:manage 权限 → 403
+        assertError(get("/api/v1/secrets", viewer), 403, "NOP-2101");
+        assertError(put("/api/v1/secrets", viewer, obj("ref", "secret://x", "value", "v")), 403, "NOP-2101");
+        assertError(delete("/api/v1/secrets?ref=secret://x", viewer), 403, "NOP-2101");
+        assertError(get("/api/v1/secrets", null), 401, "NOP-2001");
+
+        ResponseEntity<JsonNode> empty = get("/api/v1/secrets", t);
+        assertOk(empty);
+        assertEquals(0, data(empty).size());
+
+        // 校验：引用必须是 secret://，值不能为空
+        assertError(put("/api/v1/secrets", t, obj("ref", "cred://local", "value", "v")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj("ref", "secret://../escape", "value", "v")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ/key", "value", "")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj()), 400, "NOP-1001");
+        assertError(delete("/api/v1/secrets", t), 400, "NOP-1001");
+        assertError(delete("/api/v1/secrets?ref=bad", t), 400, "NOP-1001");
+
+        // 写入私钥与站点令牌：响应与列表不回显明文
+        String keyPem = "-----BEGIN PRIVATE KEY-----\nSENSITIVE-KEY-MATERIAL\n-----END PRIVATE KEY-----";
+        String siteToken = "site-token-SENSITIVE-0001";
+        ResponseEntity<JsonNode> putKey = put("/api/v1/secrets", t, obj("ref", " secret://tunnels/SZ-IDC-02/key ", "value", keyPem));
+        assertOk(putKey);
+        assertEquals("secret://tunnels/SZ-IDC-02/key", data(putKey).get("ref").asText());
+        assertEquals(1, data(putKey).get("kekVersion").asInt());
+        assertFalse(putKey.getBody().toString().contains("SENSITIVE"));
+        long firstUpdated = data(putKey).get("updatedAt").asLong();
+        assertOk(put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ-IDC-02/site-token", "value", siteToken)));
+        ResponseEntity<JsonNode> upd = put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ-IDC-02/key", "value", keyPem));
+        assertOk(upd);
+        assertTrue(data(upd).get("updatedAt").asLong() >= firstUpdated);
+
+        ResponseEntity<JsonNode> list = get("/api/v1/secrets", t);
+        assertOk(list);
+        assertEquals(2, data(list).size());
+        assertFalse(list.getBody().toString().contains("SENSITIVE"));
+        String stored = jdbc.queryForObject("SELECT cipher_text FROM secret_ref WHERE ref = 'secret://tunnels/SZ-IDC-02/site-token'", String.class);
+        assertFalse(stored.contains(siteToken), "库中只保存密文");
+        assertTrue(stored.startsWith("v1:1:"));
+
+        // 审计只记录引用，不记录明文
+        Map<String, Object> auditRow = jdbc.queryForMap("SELECT action, object_type, object_id, \"before\", \"after\" FROM audit_log "
+                + "WHERE action = 'secret.create' AND object_id = 'secret://tunnels/SZ-IDC-02/site-token' ORDER BY id DESC LIMIT 1");
+        String auditText = String.valueOf(auditRow);
+        assertFalse(auditText.contains(siteToken), "审计不得包含明文");
+        assertTrue(auditText.contains("secret://tunnels/SZ-IDC-02/site-token"));
+
+        // 站点 B 配置隧道站点令牌引用：非法引用 400，合法引用保存并回显引用本身
+        ObjectNode badTunnel = obj("sshHost", "jumpserver-nat01", "sshPort", 20005, "sshUser", "tunnel",
+                "keyRef", "secret://tunnels/SZ-IDC-02/key", "hostKeyFingerprint", "SHA256:abcdef",
+                "siteTokenRef", "plain-token");
+        assertError(put("/api/v1/sites/" + siteB, t, obj("accessMode", "ssh_tunnel", "tunnel", badTunnel)), 400, "NOP-1001");
+        badTunnel.put("siteTokenRef", "secret://tunnels/SZ-IDC-02/site-token");
+        ResponseEntity<JsonNode> okTunnel = put("/api/v1/sites/" + siteB, t, obj("accessMode", "ssh_tunnel", "tunnel", badTunnel));
+        assertOk(okTunnel);
+        assertEquals("secret://tunnels/SZ-IDC-02/site-token", data(okTunnel).get("tunnel").get("siteTokenRef").asText());
+
+        // 隧道管理器 tick：测试环境未配置 netops.tunnel.ca-file → 配置错误状态，不尝试建链
+        tunnelManager.tick();
+        ResponseEntity<JsonNode> st = get("/api/v1/sites/" + siteB + "/status", t);
+        assertOk(st);
+        JsonNode ts = data(st).get("tunnelStatus");
+        assertFalse(ts == null || ts.isNull(), "应返回隧道运行状态");
+        assertEquals("CONFIG_ERROR", ts.get("state").asText());
+        assertEquals("配置错误", ts.get("stateLabel").asText());
+        assertTrue(ts.get("message").asText().contains("netops.tunnel.ca-file"), ts.get("message").asText());
+        assertTrue(ts.get("localAddress").isNull());
+        // 非隧道站点无运行状态
+        ResponseEntity<JsonNode> stA = get("/api/v1/sites/" + siteA + "/status", t);
+        assertTrue(data(stA).get("tunnelStatus") == null || data(stA).get("tunnelStatus").isNull());
+
+        // 删除密钥
+        assertOk(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t));
+        assertError(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t), 404, "NOP-3001");
+        assertEquals(1, data(get("/api/v1/secrets", t)).size());
     }
 }

@@ -18,6 +18,9 @@ import com.netops.platform.core.schedule.SlotDecision;
 import com.netops.platform.core.schedule.SlotPolicyService;
 import com.netops.platform.core.schedule.TimeSlot;
 import com.netops.platform.core.schedule.TradeCalendar;
+import com.netops.platform.core.security.SecretStore;
+import com.netops.platform.core.tunnel.TunnelManager;
+import com.netops.platform.core.tunnel.TunnelStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -56,7 +59,7 @@ public class SiteController {
     private static final Set<String> DIRECTIONS = Set.of("center_dials", "edge_reverse");
     private static final String SITE_COLS = "id, code, name, timezone, access_mode, calendar_code, policy_id, status, created_at, updated_at";
     private static final String TUNNEL_COLS = "id, site_id, direction, ssh_host, ssh_port, ssh_user, key_ref, host_key_fingerprint, "
-            + "local_bind, remote_forward, keepalive_interval_sec, keepalive_count_max, enabled";
+            + "local_bind, remote_forward, keepalive_interval_sec, keepalive_count_max, enabled, site_token_ref";
 
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -66,9 +69,11 @@ public class SiteController {
     private final SlotPolicyService slotPolicy;
     private final TradeCalendar calendar;
     private final Clock clock;
+    private final TunnelManager tunnels;
 
     public SiteController(JdbcTemplate jdbc, AuditService audit, CollectorService collectors, JobDispatcher dispatcher,
-                          PolicyRepository policies, SlotPolicyService slotPolicy, TradeCalendar calendar, Clock clock) {
+                          PolicyRepository policies, SlotPolicyService slotPolicy, TradeCalendar calendar, Clock clock,
+                          TunnelManager tunnels) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.collectors = collectors;
@@ -77,6 +82,7 @@ public class SiteController {
         this.slotPolicy = slotPolicy;
         this.calendar = calendar;
         this.clock = clock;
+        this.tunnels = tunnels;
     }
 
     // ------------------------------------------------------------------
@@ -85,7 +91,7 @@ public class SiteController {
 
     public record TunnelView(String id, String direction, String sshHost, int sshPort, String sshUser, String keyRef,
                              String hostKeyFingerprint, String localBind, String remoteForward,
-                             int keepaliveIntervalSec, int keepaliveCountMax, boolean enabled) {
+                             int keepaliveIntervalSec, int keepaliveCountMax, boolean enabled, String siteTokenRef) {
     }
 
     public record SiteView(String id, String code, String name, String timezone, String accessMode, String calendarCode,
@@ -94,7 +100,8 @@ public class SiteController {
 
     public record TunnelRequest(String direction, String sshHost, Integer sshPort, String sshUser, String keyRef,
                                 String hostKeyFingerprint, String localBind, String remoteForward,
-                                Integer keepaliveIntervalSec, Integer keepaliveCountMax, Boolean enabled) {
+                                Integer keepaliveIntervalSec, Integer keepaliveCountMax, Boolean enabled,
+                                String siteTokenRef) {
     }
 
     public record CreateSiteRequest(String code, String name, String timezone, String accessMode, String calendarCode,
@@ -114,7 +121,7 @@ public class SiteController {
     public record SiteStatusView(String siteId, String siteCode, String siteName, String accessMode, String slot,
                                  String slotLabel, boolean protectedSlot, long nextSwitchAt, boolean tradingDay,
                                  String policyId, String policyVersion, CollectorStats collectors, DeviceStats devices,
-                                 TunnelView tunnel, long serverTime) {
+                                 TunnelView tunnel, TunnelStatus tunnelStatus, long serverTime) {
     }
 
     public record CollectorTokenRequest(Integer ttlSeconds) {
@@ -244,10 +251,10 @@ public class SiteController {
             } else {
                 jdbc.update("UPDATE site_tunnel SET direction = ?, ssh_host = ?, ssh_port = ?, ssh_user = ?, key_ref = ?, "
                                 + "host_key_fingerprint = ?, local_bind = ?, remote_forward = ?, keepalive_interval_sec = ?, "
-                                + "keepalive_count_max = ?, enabled = ?, updated_at = ? WHERE site_id = ?",
+                                + "keepalive_count_max = ?, enabled = ?, site_token_ref = ?, updated_at = ? WHERE site_id = ?",
                         tunnel.direction, tunnel.sshHost, tunnel.sshPort, tunnel.sshUser, tunnel.keyRef, tunnel.hostKeyFingerprint,
                         tunnel.localBind, tunnel.remoteForward, tunnel.keepaliveIntervalSec, tunnel.keepaliveCountMax,
-                        tunnel.enabled ? 1 : 0, now, id);
+                        tunnel.enabled ? 1 : 0, tunnel.siteTokenRef, now, id);
             }
         }
         SiteView beforeView = view(before);
@@ -305,7 +312,8 @@ public class SiteController {
         TimeSlot slot = decision.slot();
         return ApiResponse.ok(new SiteStatusView(site.id(), site.code(), site.name(), site.accessMode(), slot.name(),
                 slot.getLabel(), slot.isProtected(), decision.nextSwitchAt().toEpochMilli(), decision.tradingDay(),
-                policyRow.policy().id(), policyRow.version(), collectorStats, deviceStats, tunnelView(loadTunnelRow(id)), now));
+                policyRow.policy().id(), policyRow.version(), collectorStats, deviceStats, tunnelView(loadTunnelRow(id)),
+                tunnels.status(id).orElse(null), now));
     }
 
     @PostMapping("/{id}/collector-token")
@@ -354,7 +362,8 @@ public class SiteController {
                 (rs, i) -> new TunnelRow(rs.getString("id"), rs.getString("direction"), rs.getString("ssh_host"),
                         rs.getInt("ssh_port"), rs.getString("ssh_user"), rs.getString("key_ref"),
                         rs.getString("host_key_fingerprint"), rs.getString("local_bind"), rs.getString("remote_forward"),
-                        rs.getInt("keepalive_interval_sec"), rs.getInt("keepalive_count_max"), rs.getInt("enabled") != 0),
+                        rs.getInt("keepalive_interval_sec"), rs.getInt("keepalive_count_max"), rs.getInt("enabled") != 0,
+                        rs.getString("site_token_ref")),
                 siteId);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -364,7 +373,7 @@ public class SiteController {
             return null;
         }
         return new TunnelView(t.id, t.direction, t.sshHost, t.sshPort, t.sshUser, t.keyRef, t.hostKeyFingerprint,
-                t.localBind, t.remoteForward, t.keepaliveIntervalSec, t.keepaliveCountMax, t.enabled);
+                t.localBind, t.remoteForward, t.keepaliveIntervalSec, t.keepaliveCountMax, t.enabled, t.siteTokenRef);
     }
 
     private static TunnelRow validateTunnel(TunnelRequest r) {
@@ -379,16 +388,20 @@ public class SiteController {
         int keepaliveInterval = Validate.intRange(r.keepaliveIntervalSec(), "tunnel.keepaliveIntervalSec", 5, 600, 30);
         int keepaliveCount = Validate.intRange(r.keepaliveCountMax(), "tunnel.keepaliveCountMax", 1, 20, 3);
         boolean enabled = r.enabled() == null || r.enabled();
+        String siteTokenRef = Validate.optional(r.siteTokenRef(), "tunnel.siteTokenRef", 255);
+        if (siteTokenRef != null) {
+            siteTokenRef = SecretStore.normalizeRef(siteTokenRef);
+        }
         return new TunnelRow(null, direction, sshHost, sshPort, sshUser, keyRef, fingerprint, localBind, remoteForward,
-                keepaliveInterval, keepaliveCount, enabled);
+                keepaliveInterval, keepaliveCount, enabled, siteTokenRef);
     }
 
     private void insertTunnel(String siteId, TunnelRow t, long now) {
         jdbc.update("INSERT INTO site_tunnel (id, site_id, direction, ssh_host, ssh_port, ssh_user, key_ref, host_key_fingerprint, "
-                        + "local_bind, remote_forward, keepalive_interval_sec, keepalive_count_max, enabled, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "local_bind, remote_forward, keepalive_interval_sec, keepalive_count_max, enabled, created_at, updated_at, site_token_ref) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Ids.newId(Ids.TUNNEL), siteId, t.direction, t.sshHost, t.sshPort, t.sshUser, t.keyRef, t.hostKeyFingerprint,
-                t.localBind, t.remoteForward, t.keepaliveIntervalSec, t.keepaliveCountMax, t.enabled ? 1 : 0, now, now);
+                t.localBind, t.remoteForward, t.keepaliveIntervalSec, t.keepaliveCountMax, t.enabled ? 1 : 0, now, now, t.siteTokenRef);
     }
 
     private static String validateTimezone(String timezone) {
@@ -430,6 +443,6 @@ public class SiteController {
 
     private record TunnelRow(String id, String direction, String sshHost, int sshPort, String sshUser, String keyRef,
                              String hostKeyFingerprint, String localBind, String remoteForward, int keepaliveIntervalSec,
-                             int keepaliveCountMax, boolean enabled) {
+                             int keepaliveCountMax, boolean enabled, String siteTokenRef) {
     }
 }
