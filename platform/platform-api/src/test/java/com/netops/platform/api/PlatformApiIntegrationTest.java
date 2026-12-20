@@ -72,10 +72,15 @@ import org.springframework.test.context.DynamicPropertySource;
 class PlatformApiIntegrationTest {
 
     private static final Path DATA_DIR;
+    private static final Path WEB_DIR;
 
     static {
         try {
             DATA_DIR = Files.createTempDirectory("netops-api-it-");
+            WEB_DIR = Files.createTempDirectory("netops-api-web-");
+            Files.writeString(WEB_DIR.resolve("index.html"), "<!doctype html><html><body><div id=\"root\">NOP-WEB-SHELL</div></body></html>");
+            Files.createDirectories(WEB_DIR.resolve("assets"));
+            Files.writeString(WEB_DIR.resolve("assets/app-abc123.js"), "console.log('nop-asset');");
         } catch (IOException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -84,6 +89,7 @@ class PlatformApiIntegrationTest {
     @DynamicPropertySource
     static void dataDir(DynamicPropertyRegistry registry) {
         registry.add("netops.data-dir", () -> DATA_DIR.toString());
+        registry.add("netops.web.dir", () -> WEB_DIR.toString());
     }
 
     private static final String ADMIN_PASSWORD = "Admin@12345";
@@ -1921,5 +1927,33 @@ class PlatformApiIntegrationTest {
         assertOk(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t));
         assertError(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t), 404, "NOP-3001");
         assertEquals(1, data(get("/api/v1/secrets", t)).size());
+    }
+    @Test
+    @Order(20)
+    void staticWebHostingWithSpaFallback() {
+        // 首页与静态资源无需登录即可获取（与后端同端口托管前端）
+        ResponseEntity<String> index = rest.getForEntity("/", String.class);
+        assertEquals(200, index.getStatusCode().value());
+        assertTrue(index.getBody() != null && index.getBody().contains("NOP-WEB-SHELL"));
+        ResponseEntity<String> asset = rest.getForEntity("/assets/app-abc123.js", String.class);
+        assertEquals(200, asset.getStatusCode().value());
+        assertTrue(asset.getBody() != null && asset.getBody().contains("nop-asset"));
+        // SPA 路由（不带扩展名）回退到 index.html
+        ResponseEntity<String> route = rest.getForEntity("/topology", String.class);
+        assertEquals(200, route.getStatusCode().value());
+        assertTrue(route.getBody() != null && route.getBody().contains("NOP-WEB-SHELL"));
+        ResponseEntity<String> deep = rest.getForEntity("/settings/secrets", String.class);
+        assertEquals(200, deep.getStatusCode().value());
+        assertTrue(deep.getBody() != null && deep.getBody().contains("NOP-WEB-SHELL"));
+        // 缺失的带扩展名静态资源不回退 → 404
+        ResponseEntity<String> missing = rest.getForEntity("/assets/missing-xyz.js", String.class);
+        assertEquals(404, missing.getStatusCode().value());
+        assertFalse(missing.getBody() != null && missing.getBody().contains("NOP-WEB-SHELL"));
+        // 接口路径：未认证仍返回 401 信封，不会回退到前端页面
+        assertError(get("/api/v1/no-such-endpoint", null), 401, "NOP-2001");
+        assertError(get("/api/v1/no-such-endpoint", admin()), 404, "NOP-3001");
+        ResponseEntity<String> internal = rest.getForEntity("/internal/v1/no-such", String.class);
+        assertNotEquals(200, internal.getStatusCode().value());
+        assertFalse(internal.getBody() != null && internal.getBody().contains("NOP-WEB-SHELL"));
     }
 }

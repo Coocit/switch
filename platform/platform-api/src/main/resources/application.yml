@@ -20,10 +20,17 @@ spring:
     multipart:
       max-file-size: 2MB
       max-request-size: 4MB
+  web:
+    resources:
+      # 关闭 Spring Boot 默认的 /** 静态资源映射，统一由 WebStaticConfig 按 netops.web.dir 托管前端（含 SPA 回退）
+      add-mappings: false
 
 netops:
   version: 0.1.0
   data-dir: ./data
+  # 前端静态资源目录（指向 web/dist）；留空或目录不存在时仅提供 API。用于“一条命令起后端 + 前端”
+  web:
+    dir: ${NETOPS_WEB_DIR:}
   # 初始管理员密码（仅首次建库且库中无用户时使用）；留空则随机生成并写入 <data-dir>/admin-initial-password.txt
   admin-password: ${NETOPS_ADMIN_PASSWORD:}
   # 设备离线判定阈值（毫秒）：超过该时长未收到成功采集结果即判定离线
