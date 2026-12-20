@@ -155,6 +155,17 @@ public class CollectorService {
 
     /** 分页列出采集器；allowedSiteIds 为 null 表示不限制站点，空集合表示无可见数据。 */
     public PageResult<CollectorInfo> list(Collection<String> allowedSiteIds, int page, int size) {
+        return list(allowedSiteIds, null, null, page, size);
+    }
+
+    /**
+     * 分页列出采集器，可按站点与状态进一步过滤。
+     *
+     * @param allowedSiteIds 允许访问的站点集合；null 表示不限制，空集合表示无可见数据
+     * @param siteId         站点 ID 过滤（可空）
+     * @param status         状态过滤（online / offline，可空）
+     */
+    public PageResult<CollectorInfo> list(Collection<String> allowedSiteIds, String siteId, String status, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 200);
         if (allowedSiteIds != null && allowedSiteIds.isEmpty()) {
@@ -165,6 +176,14 @@ public class CollectorService {
         if (allowedSiteIds != null) {
             where.append(" AND site_id IN (").append(String.join(", ", Collections.nCopies(allowedSiteIds.size(), "?"))).append(")");
             args.addAll(allowedSiteIds);
+        }
+        if (siteId != null && !siteId.isBlank()) {
+            where.append(" AND site_id = ?");
+            args.add(siteId.trim());
+        }
+        if (status != null && !status.isBlank()) {
+            where.append(" AND status = ?");
+            args.add(status.trim());
         }
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM collector" + where, Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
