@@ -48,7 +48,7 @@ class MigrationTest {
         String url = url();
         MigrateResult first = flyway(url).migrate();
         assertTrue(first.success);
-        assertEquals(1, first.migrationsExecuted);
+        assertEquals(2, first.migrationsExecuted);
 
         try (Connection c = DriverManager.getConnection(url); Statement st = c.createStatement()) {
             Set<String> tables = new TreeSet<>();
@@ -62,6 +62,21 @@ class MigrationTest {
                 assertTrue(tables.contains(expected), "缺少表：" + expected);
             }
             assertTrue(tables.contains("flyway_schema_history"));
+
+            // V2 增量：采集器长期令牌摘要列与唯一索引
+            Set<String> collectorColumns = new TreeSet<>();
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(collector)")) {
+                while (rs.next()) {
+                    collectorColumns.add(rs.getString("name"));
+                }
+            }
+            assertTrue(collectorColumns.contains("token_hash"), "collector 缺少 token_hash 列");
+            assertTrue(collectorColumns.contains("last_ip"), "collector 缺少 last_ip 列");
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'uk_collector_token_hash'")) {
+                rs.next();
+                assertEquals(1, rs.getInt(1));
+            }
         }
 
         // 再次迁移不重复执行，校验通过
