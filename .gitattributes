@@ -1,0 +1,17 @@
+* text=auto eol=lf
+
+# Windows 批处理与 PowerShell 脚本保持 CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制文件不做换行转换
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.jar binary
+*.db binary
