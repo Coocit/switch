@@ -79,8 +79,24 @@ describe('站点与令牌请求构造', () => {
       remoteForward: '127.0.0.1:8443',
       keepaliveIntervalSec: 30,
       keepaliveCountMax: 3,
+      siteTokenRef: null,
       enabled: true,
     });
+  });
+
+  it('ssh_tunnel 站点携带站点令牌引用（去除首尾空白，未填写时为 null）', () => {
+    const base = {
+      code: 'BROKER-01',
+      name: '券商托管机房',
+      timezone: 'Asia/Shanghai',
+      accessMode: 'ssh_tunnel' as const,
+      sshHost: 'jumpserver-nat01',
+      sshUser: 'tunnel',
+    };
+    const withRef = buildSiteRequest({ ...base, siteTokenRef: ' secret://tunnels/SZ-IDC-02/site-token ' });
+    expect((withRef.tunnel as Record<string, unknown>).siteTokenRef).toBe('secret://tunnels/SZ-IDC-02/site-token');
+    const blank = buildSiteRequest({ ...base, siteTokenRef: '   ' });
+    expect((blank.tunnel as Record<string, unknown>).siteTokenRef).toBeNull();
   });
 
   it('隧道配置摘要', () => {
@@ -97,7 +113,7 @@ describe('站点与令牌请求构造', () => {
       createdAt: 0,
       updatedAt: null,
     });
-    const tunnel = { id: 't1', direction: 'center_dials', sshHost: 'jumpserver-nat01', sshPort: 22022, sshUser: 'tunnel', keyRef: '', hostKeyFingerprint: '', localBind: '127.0.0.1:18443', remoteForward: '127.0.0.1:8443', keepaliveIntervalSec: 30, keepaliveCountMax: 3, enabled: true };
+    const tunnel = { id: 't1', direction: 'center_dials', sshHost: 'jumpserver-nat01', sshPort: 22022, sshUser: 'tunnel', keyRef: '', hostKeyFingerprint: '', localBind: '127.0.0.1:18443', remoteForward: '127.0.0.1:8443', keepaliveIntervalSec: 30, keepaliveCountMax: 3, siteTokenRef: null, enabled: true };
     expect(tunnelSummary(site('direct', null)).label).toBe('无需隧道（direct 出站）');
     expect(tunnelSummary(site('ssh_tunnel', null)).label).toBe('未配置隧道参数');
     expect(tunnelSummary(site('ssh_tunnel', { ...tunnel, enabled: false })).label).toBe('隧道配置已停用');

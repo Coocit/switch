@@ -24,15 +24,15 @@ import {
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, describeError } from '../../shared/api/http';
-import type { CollectorInfo, EnrollTokenView, PageResult, SiteView } from '../../shared/api/types';
+import type { CollectorInfo, EnrollTokenView, PageResult, SiteStatusView, SiteView, TunnelStatusView, TunnelView } from '../../shared/api/types';
 import { useAuth } from '../../shared/auth/AuthContext';
 import { StatusBadge } from '../../shared/components/StatusBadge';
 import { SecretOnceModal } from '../../shared/components/SecretOnceModal';
 import { formatBytes, formatDateTime, formatRelative } from '../../shared/utils/format';
-import { accessModeMeta, collectorStatusMeta, SEMANTIC_COLORS } from '../../shared/utils/status';
+import { accessModeMeta, collectorStatusMeta, SEMANTIC_COLORS, tunnelStateMeta } from '../../shared/utils/status';
 import { useSite } from '../../app/SiteContext';
 
-/** 隧道配置展示文案（M0 仅保存配置，连接状态由 M0-5 的隧道管理器维护）。 */
+/** 隧道配置展示文案（配置是否完整；运行状态见 tunnelStatus，由中心隧道管理器维护）。 */
 export function tunnelSummary(site: SiteView): { label: string; color: string } {
   if (site.accessMode !== 'ssh_tunnel') {
     return { label: '无需隧道（direct 出站）', color: SEMANTIC_COLORS.offline };
@@ -58,6 +58,7 @@ interface SiteFormValues {
   hostKeyFingerprint?: string;
   localBind?: string;
   remoteForward?: string;
+  siteTokenRef?: string;
   enabled?: boolean;
 }
 
@@ -81,10 +82,55 @@ export function buildSiteRequest(values: SiteFormValues): Record<string, unknown
       remoteForward: values.remoteForward?.trim() || '127.0.0.1:8443',
       keepaliveIntervalSec: 30,
       keepaliveCountMax: 3,
+      siteTokenRef: values.siteTokenRef?.trim() || null,
       enabled: values.enabled !== false,
     };
   }
   return payload;
+}
+
+export interface TunnelStatusPanelProps {
+  status: TunnelStatusView | null;
+  tunnel: TunnelView;
+  timeZone?: string;
+}
+
+/** 隧道运行状态面板：状态徽标 + 消息 + 连接/同步/队列/时钟偏差明细（无运行状态时给出提示）。 */
+export function TunnelStatusPanel({ status, tunnel, timeZone }: TunnelStatusPanelProps) {
+  if (!status) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message="暂无隧道运行状态"
+        description="隧道管理器尚未对该站点执行对账（可能处于停用状态或调度器未开启）。中心会按 netops.tunnel.* 配置自动建链并同步。"
+      />
+    );
+  }
+  const meta = tunnelStateMeta(status.state);
+  const ts = timeZone ?? 'Asia/Shanghai';
+  return (
+    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      <Space size={8} wrap>
+        <StatusBadge label={status.stateLabel || meta.label} color={meta.color} />
+        {status.clockSkewWarning && <Tag color="orange">时钟偏差超阈值：{status.clockSkewMs ?? '—'} ms</Tag>}
+        {status.queueCount > 0 && <Tag color="orange">边缘队列积压 {status.queueCount} 条 / {formatBytes(status.queueBytes)}</Tag>}
+      </Space>
+      <Typography.Text type={status.state === 'HEALTHY' ? undefined : 'secondary'}>{status.message}</Typography.Text>
+      <Descriptions size="small" column={{ xs: 1, md: 2, xl: 3 }}>
+        <Descriptions.Item label="隧道入口">{tunnel.sshUser}@{tunnel.sshHost}:{tunnel.sshPort}</Descriptions.Item>
+        <Descriptions.Item label="本地绑定">{status.localAddress ?? tunnel.localBind}</Descriptions.Item>
+        <Descriptions.Item label="远端转发">{tunnel.remoteForward}</Descriptions.Item>
+        <Descriptions.Item label="建链时间">{status.connectedAt ? formatDateTime(status.connectedAt, ts) : '—'}</Descriptions.Item>
+        <Descriptions.Item label="最近成功同步">{status.lastSuccessAt ? formatRelative(status.lastSuccessAt) : '—'}</Descriptions.Item>
+        <Descriptions.Item label="下次重试">{status.nextRetryAt ? formatDateTime(status.nextRetryAt, ts) : '—'}</Descriptions.Item>
+        <Descriptions.Item label="连续失败 / 重连">{status.consecutiveFailures} 次 / {status.reconnects} 次</Descriptions.Item>
+        <Descriptions.Item label="最近同步入库">接收 {status.lastAccepted} · 重复 {status.lastDuplicate} · 拒绝 {status.lastRejected}</Descriptions.Item>
+        <Descriptions.Item label="时钟偏差">{status.clockSkewMs === null ? '—' : `${status.clockSkewMs} ms`}</Descriptions.Item>
+        <Descriptions.Item label="采集器版本">{status.collectorVersion ?? '—'}</Descriptions.Item>
+      </Descriptions>
+    </Space>
+  );
 }
 
 export function SitesPage() {
@@ -102,6 +148,14 @@ export function SitesPage() {
 
   const canManage = hasPermission('site:manage');
   const timeZone = selectedSite?.timezone ?? 'Asia/Shanghai';
+
+  // 与顶栏共用 ['site-status', siteId] 缓存：调度器关闭或尚未 tick 时 tunnelStatus 为 null
+  const statusQuery = useQuery({
+    queryKey: ['site-status', selectedSiteId],
+    queryFn: () => api.get<SiteStatusView>(`/api/v1/sites/${selectedSiteId}/status`),
+    enabled: !!selectedSiteId,
+    refetchInterval: 30_000,
+  });
 
   const collectorsQuery = useQuery({
     queryKey: ['collectors', selectedSiteId],
@@ -227,6 +281,20 @@ export function SitesPage() {
         })}
       </Row>
 
+      {selectedSite?.accessMode === 'ssh_tunnel' && selectedSite.tunnel && (
+        <Card
+          size="small"
+          title={`隧道运行状态（${selectedSite.name}）`}
+          extra={
+            <Button icon={<ReloadOutlined />} size="small" onClick={() => void statusQuery.refetch()}>
+              刷新
+            </Button>
+          }
+        >
+          <TunnelStatusPanel status={statusQuery.data?.tunnelStatus ?? null} tunnel={selectedSite.tunnel} timeZone={timeZone} />
+        </Card>
+      )}
+
       <Card
         size="small"
         title={`采集器${selectedSite ? `（${selectedSite.name}）` : '（全部站点）'}`}
@@ -249,7 +317,7 @@ export function SitesPage() {
         }
       >
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          隧道连接状态（已连接 / 重连中 / 中断）由中心隧道管理器维护，将在 M0-5 提供；M0 仅展示隧道配置是否完整。
+          ssh_tunnel 站点的采集器由中心隧道管理器经 SSH 隧道同步（名称为 tunnel-&lt;站点编码&gt;，无注册令牌）；direct 站点由站点采集器主动出站注册并心跳。
         </Typography.Paragraph>
         {collectorsQuery.error && (
           <Alert
@@ -335,6 +403,9 @@ export function SitesPage() {
               </Space>
               <Form.Item name="hostKeyFingerprint" label="主机指纹">
                 <Input placeholder="SHA256:…（固定主机指纹）" />
+              </Form.Item>
+              <Form.Item name="siteTokenRef" label="站点令牌引用" extra="在“系统设置 → 密钥管理”中写入站点令牌后，填写其 secret://… 引用（不接受明文）。">
+                <Input placeholder="secret://tunnels/SH-IDC-01/site-token" />
               </Form.Item>
               <Form.Item name="enabled" label="启用隧道" valuePropName="checked">
                 <Switch />

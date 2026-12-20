@@ -129,6 +129,26 @@ export function collectorStatusMeta(status: string | null | undefined): StatusMe
   }
 }
 
+/** 隧道运行状态（与 platform-core 的 TunnelState 一致）：颜色 + 文字双编码。 */
+export function tunnelStateMeta(state: string | null | undefined): StatusMeta {
+  switch ((state ?? '').toUpperCase()) {
+    case 'HEALTHY':
+      return { label: '隧道正常', color: SEMANTIC_COLORS.ok };
+    case 'CONNECTING':
+      return { label: '隧道连接中', color: SEMANTIC_COLORS.maintenance };
+    case 'DEGRADED':
+      return { label: '隧道同步异常', color: SEMANTIC_COLORS.warning };
+    case 'DOWN':
+      return { label: '隧道已断开', color: SEMANTIC_COLORS.alarm };
+    case 'CONFIG_ERROR':
+      return { label: '隧道配置错误', color: SEMANTIC_COLORS.alarm };
+    case 'DISABLED':
+      return { label: '隧道已停用', color: SEMANTIC_COLORS.offline };
+    default:
+      return { label: state ? `隧道 ${state}` : '隧道状态未知', color: SEMANTIC_COLORS.offline };
+  }
+}
+
 /** 权限点中文名（用于令牌 scopes 选择与 403 说明）。 */
 export const PERMISSION_LABELS: Record<string, string> = {
   'device:read': '设备查看',

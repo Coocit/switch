@@ -33,6 +33,8 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../shared/api/http';
 import type { AlarmEvent, PageResult, SiteStatusView } from '../shared/api/types';
+import { StatusBadge } from '../shared/components/StatusBadge';
+import { tunnelStateMeta } from '../shared/utils/status';
 import { useAuth } from '../shared/auth/AuthContext';
 import { useWsEvents } from '../shared/ws/useWs';
 import { ALL_SITES, useSite } from './SiteContext';
@@ -98,6 +100,9 @@ export function AppLayout() {
       case 'topology.changed':
         void queryClient.invalidateQueries({ queryKey: ['topology'] });
         break;
+      case 'site.tunnel':
+        void queryClient.invalidateQueries({ queryKey: ['site-status'] });
+        break;
       case 'task.progress':
         void queryClient.invalidateQueries({ queryKey: ['devices'] });
         break;
@@ -130,6 +135,9 @@ export function AppLayout() {
     const settingsChildren: NonNullable<MenuProps['items']> = [{ key: '/settings/sites', label: '站点与采集器' }];
     if (hasPermission('token:manage')) {
       settingsChildren.push({ key: '/settings/tokens', label: '令牌' });
+    }
+    if (hasPermission('setting:manage')) {
+      settingsChildren.push({ key: '/settings/secrets', label: '密钥管理' });
     }
     settingsChildren.push({ key: '/settings/about', label: '关于' });
     items.push({ key: 'settings', icon: <SettingOutlined />, label: '系统设置', children: settingsChildren });
@@ -167,6 +175,17 @@ export function AppLayout() {
             onChange={(value) => setSelectedSiteId(value === ALL_SITES ? null : value)}
           />
           <SlotBanner status={statusQuery.data} timeZone={selectedSite?.timezone} />
+          {statusQuery.data?.tunnelStatus && (
+            <Tooltip title={statusQuery.data.tunnelStatus.message}>
+              <span data-testid="tunnel-banner">
+                <StatusBadge
+                  label={tunnelStateMeta(statusQuery.data.tunnelStatus.state).label}
+                  color={tunnelStateMeta(statusQuery.data.tunnelStatus.state).color}
+                  pill
+                />
+              </span>
+            </Tooltip>
+          )}
         </Space>
         <div className="app-header-right">
           <Input.Search

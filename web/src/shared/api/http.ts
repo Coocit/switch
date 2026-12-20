@@ -166,8 +166,8 @@ export const api = {
   put<T>(path: string, body?: unknown): Promise<T> {
     return request<T>('PUT', path, { body });
   },
-  del<T>(path: string): Promise<T> {
-    return request<T>('DELETE', path);
+  del<T>(path: string, query?: Record<string, QueryValue>): Promise<T> {
+    return request<T>('DELETE', path, { query });
   },
 };
 
