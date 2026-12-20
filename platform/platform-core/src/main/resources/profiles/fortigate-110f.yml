@@ -1,0 +1,10 @@
+# FortiGate 110F 型号层（覆盖层顺序：generic-snmp → fortigate-common → fortigate-110f → 版本层）
+# 110F 专属指标 / HA 表列定义待实机 snmpwalk 校准后通过 metrics 或 haTable 覆盖补充。
+code: fortigate-110f
+name: FortiGate 110F
+vendor: fortinet
+priority: 40
+extends: fortigate-common
+match:
+  modelContains: ["110F", "FortiGate-110F"]
+metrics: []

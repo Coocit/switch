@@ -1,0 +1,72 @@
+# FortiGate 通用（企业 OID 前缀 1.3.6.1.4.1.12356.101，FortiGate 系统组 fgSystem .4.1）
+# 指标 OID 来源：Fortinet 公开 MIB（FORTINET-CORE-MIB / FORTINET-FORTIGATE-MIB），以实机 snmpwalk 校准为准。
+code: fortigate-common
+name: FortiGate 通用
+vendor: fortinet
+priority: 30
+extends: generic-snmp
+match:
+  oidPrefixes: ["1.3.6.1.4.1.12356.101"]
+  descrContains: ["FortiGate", "FortiOS"]
+interfaceTable:
+  name: ifTable
+  columns:
+    ifName: "1.3.6.1.2.1.31.1.1.1.1"
+    ifAlias: "1.3.6.1.2.1.31.1.1.1.18"
+# HA 汇总表 fgHaStatsTable（1.3.6.1.4.1.12356.101.13.2.1）的列 OID 尚未经实机 snmpwalk 校准，
+# 按“不臆造 OID”约定暂不写入；校准后在型号层 / 版本层补充 HA 表列定义，边缘无需改动。
+metrics:
+  - name: fw_version
+    oid: "1.3.6.1.4.1.12356.101.4.1.1.0"
+    op: get
+    type: string
+    monitor: false
+    description: FortiOS 版本 fgSysVersion（用于版本层匹配，不入指标库）
+  - name: fw_model
+    oid: "1.3.6.1.4.1.12356.101.4.1.2.0"
+    op: get
+    type: string
+    monitor: false
+    description: 设备型号 fgSysModel（用于型号层匹配，不入指标库）
+  - name: cpu_usage
+    oid: "1.3.6.1.4.1.12356.101.4.1.3.0"
+    op: get
+    type: integer
+    unit: percent
+    description: CPU 使用率 fgSysCpuUsage
+  - name: mem_usage
+    oid: "1.3.6.1.4.1.12356.101.4.1.4.0"
+    op: get
+    type: integer
+    unit: percent
+    description: 内存使用率 fgSysMemUsage
+  - name: mem_capacity_mb
+    oid: "1.3.6.1.4.1.12356.101.4.1.5.0"
+    op: get
+    type: integer
+    unit: MB
+    description: 内存容量 fgSysMemCapacity（MB）
+  - name: sessions
+    oid: "1.3.6.1.4.1.12356.101.4.1.8.0"
+    op: get
+    type: integer
+    unit: count
+    description: 当前会话数 fgSysSessions
+  - name: session_rate_1
+    oid: "1.3.6.1.4.1.12356.101.4.1.9.0"
+    op: get
+    type: integer
+    unit: sessions/s
+    description: 最近 1 分钟新建会话速率 fgSysSesRate1
+  - name: session_rate_10
+    oid: "1.3.6.1.4.1.12356.101.4.1.10.0"
+    op: get
+    type: integer
+    unit: sessions/s
+    description: 最近 10 分钟新建会话速率 fgSysSesRate10
+  - name: session_rate_30
+    oid: "1.3.6.1.4.1.12356.101.4.1.11.0"
+    op: get
+    type: integer
+    unit: sessions/s
+    description: 最近 30 分钟新建会话速率 fgSysSesRate30
