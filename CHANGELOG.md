@@ -5,6 +5,35 @@
 
 ## [未发布]
 
+## [0.1.0-m0.2] platform-api 接口层与内部采集协议
+
+### 新增
+- 数据库迁移 `db/migration/V2__collector_auth.sql`：`collector` 增加 `token_hash`（唯一索引）与 `last_ip`。
+- 采集器鉴权与调度（platform-core）：`Hashing`（SHA-256、随机令牌、恒定时间比较）与 `CidrMatcher`；`CollectorService`（一次性注册令牌只存摘要、注册换取长期令牌、鉴权与吊销、心跳、超时离线标记、列表按站点与状态过滤）；`JobDispatcher` 按站点档位编译并下发全部 `job/v0` 作业（作业 ID `j-<deviceId>`）。
+- 离线监测 `MonitorService`：超过离线阈值判定离线并发布 `device.status` 与离线告警（HA 组按组去重、组内 P1、备机不判定），上线时补写 `offline_event` 并恢复告警；`detectSlotChanges` 档位切换发布 `site.slot`（首次只记录不推送）；已恢复告警归档。
+- 结果入库 `ResultIngestor`：`result/v0` 校验（协议、站点归属、设备存在、collectedAt）、标量/端口 walk/接口表入库、派生指标、幂等判重、错误结果不更新在线状态、离线设备上线恢复。
+- 告警状态机 `AlarmService`：pending/active/acked/recovered/cleared，同一 dedup_key 只允许一条未关闭告警，确认周期，已恢复告警保留 24h 自动归档，发布 `alarm.raised` / `alarm.recovered`。
+- platform-api 运行时：SQLite 数据源（WAL、外键、busy_timeout，连接池上限 1）、开发模式自动生成 KEK 与 JWT 密钥文件、初始管理员 admin、OpenAPI 文档。
+- 认证与权限：JWT（HS256，默认 8 小时）、`nop_` API 令牌（只存 SHA-256、吊销、过期、QPS 令牌桶限流 429 + Retry-After）、登录 IP 名单（专属规则优先、支持 CIDR 与 X-Forwarded-For）、四角色 RBAC 与站点数据范围、统一响应 `{code,message,data,traceId}` 与错误码、`X-Trace-Id` 追踪。
+- 对外接口 `/api/v1`：认证（登录/退出/当前用户）、令牌管理、站点管理与状态、采集器列表、设备台账（CRUD、批量导入 dryRun/正式、端口、指标序列分桶聚合）、HA 组、拓扑（节点坐标、连线）、告警（列表/确认/清除）、记录检索（audit）、工具（ping、TCP 端口探测）、健康检查。
+- 内部采集接口 `/internal/v1`：ping、register、heartbeat、results、sync。
+- WebSocket `/ws?token=`：握手认证，按站点范围与主题权限过滤推送事件。
+- 调度器 `MonitorScheduler`：周期执行档位切换检测、离线判定、告警归档、采集器心跳超时标记离线，可配置开关。
+
+### 变更
+- 告警状态在数据库中使用小写（`AlarmState.code()`），与 `alarm_event.state` CHECK 约束一致。
+- `platform-api` 只保留接口层与运行时装配，领域逻辑全部位于 `platform-core`。
+
+### 未包含 / 待校准
+- 未实现 `TunnelManager`（SSH 隧道本地端口转发），隧道站点仅保存配置，计划随 M0-3/M0-5 提供。
+- 未实现用户管理、系统设置等其余对外接口，按里程碑在后续增量提供；记录检索目前仅支持 `audit`。
+- 调度器默认 5 秒周期在集成测试中关闭，由测试直接调用领域服务；后台线程的真实时序未在自动化测试中覆盖。
+
+### 验证
+- `mvn -B test`（platform 根目录）：platform-core 102 个用例、platform-api 30 个用例（13 个单元测试 + 17 个端到端集成测试），共 132 个全部通过（0 失败、0 错误、0 跳过）。
+- 集成测试以随机端口真实启动 Spring Boot（临时 SQLite 数据目录、关闭调度器），覆盖健康检查、认证与登录 IP 名单、API 令牌与限流、站点/设备/HA 组/拓扑、采集器注册与心跳、结果入库与指标聚合、离线告警状态机、RBAC 与站点范围、审计、工具、WebSocket 推送与过滤、站点删除保护。
+- 未实机验证：未连接真实采集器（Go 边缘端尚未开发）与真实网络设备；未在 PostgreSQL 上运行迁移；未用浏览器客户端验证 WebSocket；未验证 SSH 隧道。
+
 ## [0.1.0-m0.1] platform-core 核心域基础
 
 ### 新增
