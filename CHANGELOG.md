@@ -5,6 +5,33 @@
 
 ## [未发布]
 
+## [0.1.0-m0.4] Web 前端骨架（web）
+
+### 新增
+- 前端工程 `web/`（React 18.3 + TypeScript 5.9 strict + Vite 5.4 + Ant Design 5.29 + ECharts 5.6 + @tanstack/react-query 5 + react-router-dom 6），`npm run dev` / `typecheck` / `test` / `build` / `preview` 脚本与 Vitest + jsdom + Testing Library 测试配置。
+- 共享层 `src/shared/`：接口类型（与 `platform-api` 契约对应）、请求封装（统一信封解析、`Authorization: Bearer`、`ApiError` 含 `traceId` / `retryAfterSec`、401 回调、网络错误中文文案、`describeError`）、登录态（JWT 存 `localStorage`，启动时 `/api/v1/auth/me` 校验）、WebSocket 客户端（`/ws?token=`，指数退避 1s–30s 重连、事件解析）与 `useWsEvents`、时间/字节/速率/时长格式化（按站点时区）、语义色与状态映射、`StatusBadge`、`EChart`（SVG 渲染器，尺寸自适应，卸载释放）、`SecretOnceModal`（一次性凭据明文展示，勾选“我已保存”后方可关闭，提供复制）。
+- 主框架 `src/app/`：路由与路由守卫（`RequireAuth`、`RequirePermission`、403 说明所需权限、404、后续里程碑占位页）、主题（主色 `#1565C0`）、站点上下文（站点切换与本地记忆）、顶栏（产品名、站点切换、档位状态条、全局搜索、告警铃铛、WebSocket 连接状态、用户菜单）与按权限过滤的侧栏、档位状态条（交易保护时段常驻蓝色“交易保护中（至 15:00）”，其余显示档位与下次切换时间）、WebSocket 事件分发（`device.status`、`alarm.raised`、`alarm.recovered`、`topology.changed`、`task.progress`、`site.slot` 触发对应查询刷新与新告警提示）。
+- 页面：登录页（错误说明与追踪号）；拓扑页（M0 最小 SVG 画布：状态着色节点、已确认实线 / 候选虚线、可选端口标签、区域底框、折叠计数徽标、滚轮缩放 / 拖拽平移 / 适应窗口 / 100%、双击进入设备详情；区域树筛选；自动网格布局）；设备列表（站点 / 类别 / 状态 / 关键字筛选、分页、详情抽屉含概览 / 端口 / 指标 / 告警 / 日志页签、新增与编辑、批量导入三步（粘贴清单 → dryRun 预检 → 确认导入）、删除确认）；监控曲线（CPU 使用率、内存使用率、温度、会话数等，1h / 6h / 24h / 7d，空值断线不补零，阈值虚线，按站点时区显示时间轴）；告警列表（状态 / 级别 / 站点 / 时间范围筛选、确认带说明、清除二次确认、告警时间线抽屉、关联指标跳转、交易时段保护提示）；审计记录检索（动作 / 对象类型 / 时间范围、偏移分页、展开查看前后值）；网络工具（ping / 端口连通性检查，M0 仅中心执行器）；系统设置（站点与采集器、生成采集器注册令牌、新建站点含 SSH 隧道参数；API 令牌列表 / 创建 / 吊销，明文仅创建时显示一次；关于页展示健康检查）。
+- `web/README.md`：技术栈、命令、开发代理、目录结构、M0-4 范围与未包含项、安全说明、测试说明。
+- 14 个测试文件共 71 个用例：请求层、WebSocket 重连与消息解析、格式化、状态映射、拓扑布局、导入解析、指标统计与图表配置、档位状态条、告警时间线、设备 / 站点 / 令牌请求构造、登录页、路由守卫、一次性凭据弹窗、拓扑画布。
+
+### 变更
+- 根目录 `VERSION` 更新为 `0.1.0-m0.4`。
+- Vite 生产构建把第三方库拆分为 `vendor-react`、`vendor-router`、`vendor-query`、`vendor-antd`、`vendor-echarts`、`vendor` 独立分块（`manualChunks`），主业务包约 85 KB，ECharts 与 AntD 分块各约 1 MB，消除单包超 1.5 MB 的构建告警。
+
+### 未包含 / 待校准
+- 未实现生产静态托管、反向代理与“一条命令起后端 + 前端”的部署脚本（属 M0-5 `deploy/`）；当前前端通过 Vite 开发代理访问 `/api` 与 `/ws`。
+- 未实现 3D 拓扑（Three.js）、TopN、大屏、用户与角色管理、交易日历与策略配置、通知渠道、存储配置、AI 运维等功能，对应菜单为占位页（M1 及之后）。
+- 隧道（SSH `-L`）连接状态展示待中心侧 `TunnelManager`（M0-5）提供数据，设置页当前仅有文字说明。
+- 未在真实浏览器 / 无头浏览器中执行端到端测试，未连接真实中心服务做浏览器联调；页面行为由组件单元测试、纯函数测试与类型检查覆盖。
+- 前端不负责档位判定与交易时段保护策略，仅展示后端 `SiteStatusView` 返回的档位并做界面提示。
+
+### 验证
+- `npm run typecheck`（`tsc -b --pretty false`）：首次即通过，无类型错误。
+- `npm test`（`vitest run`）：14 个测试文件、71 个用例。首次运行 68 通过、3 失败（均为测试样例问题：指标 Tooltip 时间戳期望少算 1 秒；拓扑画布两个用例在同一用例内重复渲染未卸载导致断言串扰），修正测试后 71 个全部通过。
+- `npm run build`（`tsc -b && vite build`）：首次构建成功但有单包 2.46 MB 体积告警；增加 `manualChunks` 后重新构建成功，产物 `dist/index.html`、`dist/assets/index-*.css`（3.13 KB）、`index-*.js`（85.03 KB）、`vendor-react`（144.45 KB）、`vendor-antd`（1,087.21 KB）、`vendor-echarts`（1,033.73 KB）、`vendor-query`（36.50 KB）、`vendor-router`（19.22 KB）、`vendor`（50.00 KB），无告警。
+- 未实机验证：真实浏览器渲染与交互、与真实中心服务的登录 / 接口 / WebSocket 联调。
+
 ## [0.1.0-m0.3] edge Go 边缘端与内部请求 gzip 解压
 
 ### 新增
