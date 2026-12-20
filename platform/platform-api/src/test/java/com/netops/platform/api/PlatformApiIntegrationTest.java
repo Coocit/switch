@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.netops.platform.api.ws.EventWebSocketHandler;
 import com.netops.platform.core.monitor.MonitorService;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -34,6 +35,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -1757,5 +1759,84 @@ class PlatformApiIntegrationTest {
         ResponseEntity<JsonNode> list = get("/api/v1/sites?keyword=TMP-DEL", t);
         assertOk(list);
         assertEquals(1, data(list).get("total").asInt());
+    }
+
+    // ------------------------------------------------------------------
+    // 18 边缘端 gzip 压缩请求体（/internal/v1/results、/internal/v1/sync）
+    // ------------------------------------------------------------------
+
+    private ResponseEntity<JsonNode> postGzip(String path, Object body, Map<String, String> extraHeaders) {
+        byte[] compressed;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (GZIPOutputStream gz = new GZIPOutputStream(out)) {
+                gz.write(mapper.writeValueAsBytes(body));
+            }
+            compressed = out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Content-Encoding", "gzip");
+        extraHeaders.forEach(headers::set);
+        return rest.exchange(path, HttpMethod.POST, new HttpEntity<>(compressed, headers), JsonNode.class);
+    }
+
+    @Test
+    @Order(18)
+    void gzipCompressedInternalRequestsAreDecompressed() throws Exception {
+        Map<String, String> auth = Map.of("X-Collector-Id", collectorId, "X-Collector-Token", collectorToken);
+
+        // gzip 压缩的 results：正常入库（accepted），重复提交按幂等去重（duplicate）。
+        List<ObjectNode> values = new ArrayList<>();
+        values.add(val("1.3.6.1.2.1.1.3.0", null, "timeticks", 777));
+        values.add(val("1.3.6.1.2.1.2.2.1.8.1", "1", "integer", 1));
+        ObjectNode r = result(deviceA1, nextCollectedAt(), values);
+        ObjectNode resultsBody = obj("results", arr(r));
+
+        ResponseEntity<JsonNode> first = postGzip("/internal/v1/results", resultsBody, auth);
+        assertOk(first);
+        assertEquals(1, data(first).get("accepted").asInt());
+        assertEquals(0, data(first).get("duplicate").asInt());
+        assertEquals(0, data(first).get("rejected").asInt());
+        assertEquals("accepted", data(first).get("results").get(0).get("status").asText());
+
+        ResponseEntity<JsonNode> dup = postGzip("/internal/v1/results", resultsBody, auth);
+        assertOk(dup);
+        assertEquals(0, data(dup).get("accepted").asInt());
+        assertEquals(1, data(dup).get("duplicate").asInt());
+
+        // gzip 压缩的 sync：一次完成心跳 + 结果上报。
+        ObjectNode hb = obj("collectorId", collectorId, "version", "0.1.0-m0.3", "slot", "STANDARD",
+                "queue", obj("count", 0, "bytes", 0));
+        ObjectNode syncResult = result(deviceA1, nextCollectedAt(), List.of(val("1.3.6.1.2.1.1.3.0", null, "timeticks", 888)));
+        ResponseEntity<JsonNode> sync = postGzip("/internal/v1/sync", obj("heartbeat", hb, "results", arr(syncResult)), auth);
+        assertOk(sync);
+        JsonNode sd = data(sync);
+        assertTrue(sd.get("ok").asBoolean());
+        assertEquals("accepted", sd.get("results").get("results").get(0).get("status").asText());
+        assertTrue(sd.get("heartbeat").get("ok").asBoolean());
+        assertNotNull(sd.get("heartbeat").get("policy").get("slot").asText());
+        assertEquals(1, sd.get("results").get("accepted").asInt());
+
+        // 认证仍然生效：gzip 请求缺少采集器令牌 → 401。
+        assertError(postGzip("/internal/v1/results", resultsBody, Map.of()), 401, "NOP-2001");
+
+        // 非法 gzip 请求体 → 400 NOP-1001（统一信封 + traceId）。
+        HttpHeaders badHeaders = new HttpHeaders();
+        badHeaders.setContentType(MediaType.APPLICATION_JSON);
+        badHeaders.set("Content-Encoding", "gzip");
+        auth.forEach(badHeaders::set);
+        ResponseEntity<JsonNode> bad = rest.exchange("/internal/v1/results", HttpMethod.POST,
+                new HttpEntity<>("not a gzip stream".getBytes(StandardCharsets.UTF_8), badHeaders), JsonNode.class);
+        assertError(bad, 400, "NOP-1001");
+        assertEquals("请求体 gzip 解压失败", bad.getBody().get("message").asText());
+
+        // 非 gzip 的普通 JSON 请求不受影响（回归）。
+        ObjectNode plainResult = result(deviceA1, nextCollectedAt(), List.of(val("1.3.6.1.2.1.1.3.0", null, "timeticks", 999)));
+        ResponseEntity<JsonNode> plain = sendResults(collectorId, collectorToken, plainResult);
+        assertOk(plain);
+        assertEquals(1, data(plain).get("accepted").asInt());
     }
 }
