@@ -27,13 +27,13 @@ type SNMPValue struct {
 
 // Credential 为访问设备的 SNMP 凭据（由本地映射解析，禁止写入日志）。
 type Credential struct {
-	Version    string // "2c"（默认）| "1" | "3"
-	Community  string
-	Username   string
-	AuthProto  string // MD5 | SHA | SHA224 | SHA256 | SHA384 | SHA512
-	AuthPass   string
-	PrivProto  string // DES | AES | AES192 | AES256 | AES192C | AES256C
-	PrivPass   string
+	Version     string // "2c"（默认）| "1" | "3"
+	Community   string
+	Username    string
+	AuthProto   string // MD5 | SHA | SHA224 | SHA256 | SHA384 | SHA512
+	AuthPass    string
+	PrivProto   string // DES | AES | AES192 | AES256 | AES192C | AES256C
+	PrivPass    string
 	ContextName string
 	// Port 为 SNMP 目标 UDP 端口；0 表示标准端口 161（用于非标准端口设备与本机模拟设备）。
 	Port int

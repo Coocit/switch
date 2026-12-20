@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	defaultTimeout    = 3 * time.Second
-	retryBackoffUnit  = 200 * time.Millisecond
+	defaultTimeout     = 3 * time.Second
+	retryBackoffUnit   = 200 * time.Millisecond
 	maxErrorMessageLen = 256
 )
 

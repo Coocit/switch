@@ -58,16 +58,16 @@ func (OSCommandRunner) LookPath(name string) bool {
 
 // Paths 为安装涉及的路径（均已应用 Root 前缀）。
 type Paths struct {
-	Root        string
-	BinDir      string
-	BinPath     string
-	EtcDir      string
-	ConfigPath  string
-	StateDir    string
-	UnitDir     string
-	UnitPath    string
-	SysctlFile  string
-	DataOwner   string
+	Root       string
+	BinDir     string
+	BinPath    string
+	EtcDir     string
+	ConfigPath string
+	StateDir   string
+	UnitDir    string
+	UnitPath   string
+	SysctlFile string
+	DataOwner  string
 }
 
 // Options 为安装参数。

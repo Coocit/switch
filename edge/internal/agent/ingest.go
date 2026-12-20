@@ -46,13 +46,13 @@ type IngestOptions struct {
 }
 
 type agentRecord struct {
-	AgentID        string `json:"agentId"`
-	TokenHash      string `json:"tokenHash"`
-	Name           string `json:"name,omitempty"`
-	Version        string `json:"version,omitempty"`
-	RegisteredAt   int64  `json:"registeredAt"`
-	LastSeenAt     int64  `json:"lastSeenAt"`
-	LastReportAt   int64  `json:"lastReportAt,omitempty"`
+	AgentID      string `json:"agentId"`
+	TokenHash    string `json:"tokenHash"`
+	Name         string `json:"name,omitempty"`
+	Version      string `json:"version,omitempty"`
+	RegisteredAt int64  `json:"registeredAt"`
+	LastSeenAt   int64  `json:"lastSeenAt"`
+	LastReportAt int64  `json:"lastReportAt,omitempty"`
 }
 
 type ingestState struct {

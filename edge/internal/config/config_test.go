@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
 )
 
 func writeTemp(t *testing.T, name, content string) string {
@@ -355,8 +354,8 @@ func TestSNMPCredentialsMapping(t *testing.T) {
 	cfg.SNMP = SNMPConfig{
 		Default: &SNMPEntry{Version: "2c", CommunityRef: "secret://snmp/default"},
 		Credentials: map[string]SNMPEntry{
-			"cred://d-1/snmp": {Version: "2c", CommunityRef: "secret://snmp/readonly"},
-			"cred://d-2/snmp": {Version: "3", Username: "monitor", AuthProto: "SHA256", AuthPassRef: "file://" + filepath.ToSlash(secretFile), PrivProto: "AES", PrivPassRef: "env://SNMP_PRIV_PASS", ContextName: "ctx-1"},
+			"cred://d-1/snmp":    {Version: "2c", CommunityRef: "secret://snmp/readonly"},
+			"cred://d-2/snmp":    {Version: "3", Username: "monitor", AuthProto: "SHA256", AuthPassRef: "file://" + filepath.ToSlash(secretFile), PrivProto: "AES", PrivPassRef: "env://SNMP_PRIV_PASS", ContextName: "ctx-1"},
 			"cred://d-3/literal": {Version: "1", Community: "literal-community"},
 		},
 	}

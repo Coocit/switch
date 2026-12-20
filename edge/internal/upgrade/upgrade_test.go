@@ -288,8 +288,8 @@ func TestVerifyFile(t *testing.T) {
 	// 签名格式无效（非 Base64 / 长度不符）。
 	sigCases := map[string]string{
 		"非 Base64": "!!!not-base64!!!",
-		"长度不符":    base64.StdEncoding.EncodeToString([]byte("short")),
-		"空文件":     "  \n",
+		"长度不符":     base64.StdEncoding.EncodeToString([]byte("short")),
+		"空文件":      "  \n",
 	}
 	for name, content := range sigCases {
 		if err := os.WriteFile(rel.sigPath, []byte(content), 0o644); err != nil {

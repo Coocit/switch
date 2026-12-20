@@ -226,4 +226,3 @@ func (o ReporterOptions) HTTPClientOrNil() (*http.Client, error) {
 	}
 	return &http.Client{Timeout: defaultReporterTimeout, Transport: &http.Transport{TLSClientConfig: tlsCfg}}, nil
 }
-
