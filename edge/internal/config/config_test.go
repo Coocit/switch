@@ -419,3 +419,28 @@ func TestSNMPCredentialsMapping(t *testing.T) {
 	// 引用解析为空时按字面量返回空串（文档中的 literal 兼容路径）；此处确认 literal 不被当作引用。
 	var _ = errors.New
 }
+
+func TestSNMPCredentialPort(t *testing.T) {
+	cfg := DefaultCollector()
+	cfg.SNMP = SNMPConfig{
+		Default:     &SNMPEntry{Version: "2c", Community: "public"},
+		Credentials: map[string]SNMPEntry{"cred://sim": {Version: "2c", Community: "sim", Port: 16161}},
+	}
+	provider, err := cfg.SNMPCredentials(NewSecretResolver(nil))
+	if err != nil {
+		t.Fatalf("SNMPCredentials: %v", err)
+	}
+	if c, _ := provider.Resolve("cred://sim"); c.Port != 16161 {
+		t.Fatalf("自定义端口未生效：%+v", c)
+	}
+	if c, _ := provider.Resolve("cred://other"); c.Port != 0 {
+		t.Fatalf("默认凭据端口应为 0（即 161）：%+v", c)
+	}
+	for _, bad := range []int{-1, 65536} {
+		cfgBad := DefaultCollector()
+		cfgBad.SNMP = SNMPConfig{Default: &SNMPEntry{Version: "2c", Community: "c", Port: bad}}
+		if _, err := cfgBad.SNMPCredentials(NewSecretResolver(nil)); err == nil || !strings.Contains(err.Error(), "port") {
+			t.Fatalf("端口 %d 应被拒绝：%v", bad, err)
+		}
+	}
+}

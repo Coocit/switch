@@ -1003,3 +1003,13 @@ func TestResultID(t *testing.T) {
 		t.Fatalf("幂等 ID 生成不符：%s %s %s", a, b, c)
 	}
 }
+
+func TestBuildGoSNMPPort(t *testing.T) {
+	cases := map[int]uint16{0: 161, -5: 161, 70000: 161, 16161: 16161, 1: 1, 65535: 65535}
+	for in, want := range cases {
+		g, err := BuildGoSNMP("127.0.0.2", Credential{Version: "2c", Community: "c", Port: in}, time.Second)
+		if err != nil || g.Port != want {
+			t.Fatalf("Port=%d 期望 %d，实际 %+v err=%v", in, want, g, err)
+		}
+	}
+}

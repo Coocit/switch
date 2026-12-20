@@ -109,6 +109,8 @@ type SNMPEntry struct {
 	PrivPassRef  string `yaml:"privPassRef"`
 	PrivPass     string `yaml:"privPass"`
 	ContextName  string `yaml:"contextName"`
+	// Port 为 SNMP UDP 端口，留空或 0 表示标准端口 161。
+	Port int `yaml:"port"`
 }
 
 // SNMPConfig 为本地凭据映射：credentialRef → 凭据；Default 为未命中映射时的兜底。
@@ -470,6 +472,10 @@ func resolveEntry(e SNMPEntry, resolver SecretResolver) (collector.Credential, e
 		AuthProto:   e.AuthProto,
 		PrivProto:   e.PrivProto,
 		ContextName: e.ContextName,
+		Port:        e.Port,
+	}
+	if e.Port < 0 || e.Port > 65535 {
+		return cred, fmt.Errorf("port 必须在 1–65535 之间（留空或 0 表示标准端口 161），当前为 %d", e.Port)
 	}
 	var err error
 	if cred.Community, err = pick(e.CommunityRef, e.Community, resolver); err != nil {
