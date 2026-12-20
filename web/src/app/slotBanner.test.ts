@@ -18,6 +18,7 @@ function status(partial: Partial<SiteStatusView>): SiteStatusView {
     collectors: { total: 2, online: 1, lastHeartbeatAt: null, status: null },
     devices: { total: 10, online: 8, offline: 2 },
     tunnel: null,
+    tunnelStatus: null,
     serverTime: Date.UTC(2026, 0, 15, 6, 0, 0),
     ...partial,
   };

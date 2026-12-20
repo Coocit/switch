@@ -48,7 +48,7 @@ class MigrationTest {
         String url = url();
         MigrateResult first = flyway(url).migrate();
         assertTrue(first.success);
-        assertEquals(2, first.migrationsExecuted);
+        assertEquals(3, first.migrationsExecuted);
 
         try (Connection c = DriverManager.getConnection(url); Statement st = c.createStatement()) {
             Set<String> tables = new TreeSet<>();
@@ -77,6 +77,15 @@ class MigrationTest {
                 rs.next();
                 assertEquals(1, rs.getInt(1));
             }
+
+            // V3 增量：隧道站点令牌引用列（只存 secret:// 引用）
+            Set<String> tunnelColumns = new TreeSet<>();
+            try (ResultSet rs = st.executeQuery("PRAGMA table_info(site_tunnel)")) {
+                while (rs.next()) {
+                    tunnelColumns.add(rs.getString("name"));
+                }
+            }
+            assertTrue(tunnelColumns.contains("site_token_ref"), "site_tunnel 缺少 site_token_ref 列");
         }
 
         // 再次迁移不重复执行，校验通过

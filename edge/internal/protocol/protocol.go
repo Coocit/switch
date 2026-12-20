@@ -249,32 +249,32 @@ type TunnelSyncResponse struct {
 
 // MetricsReport 为 Agent 向采集器 8444 端口上报的主机指标批次（M0 最小实现）。
 type MetricsReport struct {
-	Protocol   string       `json:"protocol"`
-	AgentID    string       `json:"agentId,omitempty"`
-	SiteCode   string       `json:"siteCode,omitempty"`
-	Hostname   string       `json:"hostname"`
-	Version    string       `json:"version"`
-	Slot       string       `json:"slot,omitempty"`
-	CollectedAt int64       `json:"collectedAt"`
-	Host       *HostMetrics `json:"host,omitempty"`
-	Processes  []ProcessInfo `json:"processes,omitempty"`
+	Protocol    string        `json:"protocol"`
+	AgentID     string        `json:"agentId,omitempty"`
+	SiteCode    string        `json:"siteCode,omitempty"`
+	Hostname    string        `json:"hostname"`
+	Version     string        `json:"version"`
+	Slot        string        `json:"slot,omitempty"`
+	CollectedAt int64         `json:"collectedAt"`
+	Host        *HostMetrics  `json:"host,omitempty"`
+	Processes   []ProcessInfo `json:"processes,omitempty"`
 }
 
 // HostMetrics 为主机级指标快照。
 type HostMetrics struct {
-	CPUPct        float64 `json:"cpuPct"`
-	MemTotalBytes uint64  `json:"memTotalBytes"`
-	MemUsedBytes  uint64  `json:"memUsedBytes"`
-	MemPct        float64 `json:"memPct"`
-	Load1         float64 `json:"load1"`
-	Load5         float64 `json:"load5"`
-	Load15        float64 `json:"load15"`
-	UptimeSec     uint64  `json:"uptimeSec"`
-	DiskTotalBytes uint64 `json:"diskTotalBytes,omitempty"`
-	DiskUsedBytes  uint64 `json:"diskUsedBytes,omitempty"`
+	CPUPct         float64 `json:"cpuPct"`
+	MemTotalBytes  uint64  `json:"memTotalBytes"`
+	MemUsedBytes   uint64  `json:"memUsedBytes"`
+	MemPct         float64 `json:"memPct"`
+	Load1          float64 `json:"load1"`
+	Load5          float64 `json:"load5"`
+	Load15         float64 `json:"load15"`
+	UptimeSec      uint64  `json:"uptimeSec"`
+	DiskTotalBytes uint64  `json:"diskTotalBytes,omitempty"`
+	DiskUsedBytes  uint64  `json:"diskUsedBytes,omitempty"`
 	DiskPct        float64 `json:"diskPct,omitempty"`
-	NetRxBytes     uint64 `json:"netRxBytes,omitempty"`
-	NetTxBytes     uint64 `json:"netTxBytes,omitempty"`
+	NetRxBytes     uint64  `json:"netRxBytes,omitempty"`
+	NetTxBytes     uint64  `json:"netTxBytes,omitempty"`
 }
 
 // ProcessInfo 为进程指标（进程 TopN 条目）。

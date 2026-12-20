@@ -1,7 +1,7 @@
 {
   "name": "netops-web",
   "private": true,
-  "version": "0.1.0-m0.4",
+  "version": "0.1.0-m0.5",
   "description": "NetOps 网络监控平台 Web 前端（React 18 + TypeScript + Vite + Ant Design 5 + ECharts 5）",
   "type": "module",
   "scripts": {

@@ -27,10 +27,10 @@ import (
 )
 
 const (
-	defaultShardMaxBytes = 1 << 20 // 默认每分片 1 MiB 滚动新分片
+	defaultShardMaxBytes  = 1 << 20 // 默认每分片 1 MiB 滚动新分片
 	defaultMaxRecordBytes = 8 << 20
-	shardPrefix          = "shard-"
-	shardSuffix          = ".ndjson"
+	shardPrefix           = "shard-"
+	shardSuffix           = ".ndjson"
 )
 
 var (

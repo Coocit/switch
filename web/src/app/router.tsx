@@ -13,6 +13,7 @@ import { AuditPage } from '../features/audit/AuditPage';
 import { ToolsPage } from '../features/tools/ToolsPage';
 import { SitesPage } from '../features/settings/SitesPage';
 import { TokensPage } from '../features/settings/TokensPage';
+import { SecretsPage } from '../features/settings/SecretsPage';
 import { AboutPage } from '../features/settings/AboutPage';
 
 export function AppRoutes() {
@@ -86,6 +87,14 @@ export function AppRoutes() {
             element={
               <RequirePermission permission="token:manage">
                 <TokensPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="secrets"
+            element={
+              <RequirePermission permission="setting:manage">
+                <SecretsPage />
               </RequirePermission>
             }
           />

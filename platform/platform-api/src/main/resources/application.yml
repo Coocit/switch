@@ -1,7 +1,7 @@
 # NetOps 平台中心服务配置（M0）
 # 凭据类配置只通过环境变量注入：NETOPS_ADMIN_PASSWORD、NETOPS_KEK、NETOPS_JWT_SECRET；未注入时进入开发模式（见 README 与 13 部署手册）。
 server:
-  port: 8080
+  port: ${NETOPS_PORT:8080}
   error:
     include-stacktrace: never
     include-message: never
@@ -20,10 +20,17 @@ spring:
     multipart:
       max-file-size: 2MB
       max-request-size: 4MB
+  web:
+    resources:
+      # 关闭 Spring Boot 默认的 /** 静态资源映射，统一由 WebStaticConfig 按 netops.web.dir 托管前端（含 SPA 回退）
+      add-mappings: false
 
 netops:
   version: 0.1.0
-  data-dir: ./data
+  data-dir: ${NETOPS_DATA_DIR:./data}
+  # 前端静态资源目录（指向 web/dist）；留空或目录不存在时仅提供 API。用于“一条命令起后端 + 前端”
+  web:
+    dir: ${NETOPS_WEB_DIR:}
   # 初始管理员密码（仅首次建库且库中无用户时使用）；留空则随机生成并写入 <data-dir>/admin-initial-password.txt
   admin-password: ${NETOPS_ADMIN_PASSWORD:}
   # 设备离线判定阈值（毫秒）：超过该时长未收到成功采集结果即判定离线
@@ -43,6 +50,20 @@ netops:
     kek: ${NETOPS_KEK:}
     jwt-secret: ${NETOPS_JWT_SECRET:}
     jwt-ttl-ms: 28800000
+  tunnel:
+    # ssh_tunnel 站点（center_dials）：采集器回环 HTTPS 的 CA 证书（PEM）；未配置且未开启 insecure-skip-verify 时不建链
+    ca-file: ${NETOPS_TUNNEL_CA_FILE:}
+    # 仅开发联调：跳过采集器证书校验，生产环境禁止开启
+    insecure-skip-verify: ${NETOPS_TUNNEL_INSECURE_SKIP_VERIFY:false}
+    # 同步间隔（毫秒）；同步失败按 keepaliveCountMax 断开重连，建链失败按 2、4、8… 秒退避
+    sync-interval-ms: 15000
+    connect-timeout-ms: 10000
+    request-timeout-ms: 15000
+    # 单轮最多连续拉取次数（隧道恢复后补传本地队列）
+    max-drain-rounds: 20
+    # 采集器时钟偏差告警阈值（毫秒）
+    clock-skew-warn-ms: 2000
+    max-backoff-ms: 60000
 
 springdoc:
   api-docs:

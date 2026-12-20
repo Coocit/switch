@@ -62,9 +62,9 @@ type collectorRuntime struct {
 	logf      func(format string, args ...any)
 	client    *client.Client
 
-	heartbeatSec atomic.Int64
+	heartbeatSec  atomic.Int64
 	lastCollected atomic.Int64
-	uploadNow    chan struct{}
+	uploadNow     chan struct{}
 
 	credsMu sync.RWMutex
 	creds   collectorCredentials

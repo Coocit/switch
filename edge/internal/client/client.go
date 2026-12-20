@@ -28,8 +28,8 @@ import (
 )
 
 const (
-	defaultTimeout    = 15 * time.Second
-	maxResponseBytes  = 64 << 20
+	defaultTimeout     = 15 * time.Second
+	maxResponseBytes   = 64 << 20
 	maxResultsPerBatch = 1000 // 中心单次 results 上限
 )
 

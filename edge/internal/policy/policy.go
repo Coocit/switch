@@ -406,10 +406,10 @@ func (e Effective) ProcessTopN(n int) int {
 
 // State 是持久化的策略副本文件内容。
 type State struct {
-	PolicyVersion string     `json:"policyVersion"`
-	Snapshot      *Snapshot  `json:"snapshot,omitempty"`
+	PolicyVersion string      `json:"policyVersion"`
+	Snapshot      *Snapshot   `json:"snapshot,omitempty"`
 	Local         LocalPolicy `json:"local"`
-	UpdatedAt     int64      `json:"updatedAt"`
+	UpdatedAt     int64       `json:"updatedAt"`
 }
 
 // Store 管理策略副本的内存状态与磁盘持久化（原子写入）。

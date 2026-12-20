@@ -21,6 +21,7 @@
 日志与错误信息不输出令牌、社区串与口令。
 
 - `site.accessMode`：`direct`（必须配置 `center.url`）或 `ssh_tunnel`（必须配置 `collector.siteTokenRef`，`collector.loopback` 仅允许回环地址 `127.0.0.1` / `::1` / `localhost` 与 1–65535 端口）。
+- `snmp.credentials.<credentialRef>`：本地 SNMP 凭据映射，`version`（v1 / v2c / v3）、`community` / `communityRef`、v3 认证与加密参数，`port` 为 SNMP UDP 端口（留空或 0 表示标准端口 161；用于模拟设备与测试环境，默认不改动生产设备的标准端口）。凭据只保存在边缘本地配置中，中心下发的作业只携带 `credentialRef` 引用。
 - 默认值：direct 心跳 30 秒、ssh_tunnel 心跳 15 秒、结果上报 5 秒、单批 500 条（上限 1000）、队列 500MB / 72h、状态目录 `/var/lib/netops-edge`、回环 `127.0.0.1:8443`、Agent 接入 `0.0.0.0:8444`。
 - 本地策略副本 `policy.json`：优先采用中心心跳下发的快照（未过 `nextSwitchAt`），否则按本地策略副本判定档位（默认 09:00–15:00 交易、15:00–15:30 盘后、22:00–06:00 夜间，时区 `Asia/Shanghai`，交易日为周一至周五且不在 `closedDates` 内）。
 
@@ -31,7 +32,7 @@
 - `GET|POST /internal/v1/ping`：返回 `{ok, protocol:"internal/v1", serverTime, version}`。
 - `POST /internal/v1/heartbeat` 与 `POST /internal/v1/sync`：中心经 SSH `-L` 拨入并下发 `{policyVersion, policy, jobs, serverTime}`；采集器返回 `{ok, serverTime, collectorId, siteId, version, slot, queue, lastCollectedAt, results, hasMore}`，其中 `results` 为本批待入库结果（送达即出队，按 `collectedAt` 幂等）。
 
-`jobs` 为完整快照语义：空数组表示清空本地作业表。中心侧隧道管理器（`TunnelManager`）尚未实现，计划随 M0-5 提供。
+`jobs` 为完整快照语义：空数组表示清空本地作业表。中心侧隧道管理器（`TunnelManager`，M0-5）已实现：中心经 SSH `-L` 拨入回环端口，按 `netops.tunnel.sync-interval-ms` 周期同步并携带 `X-Site-Token`，`hasMore=true` 时连续拉取；中心以 `NETOPS_TUNNEL_CA_FILE` 校验证书链并以 SSH 主机指纹认证跳板机，超过阈值的时钟偏差在状态中告警。
 
 ### Agent 接入（8444，M0 最小实现）
 
@@ -52,6 +53,7 @@
 ```bash
 cd edge
 go build -o bin/netops-edge ./cmd/edge
+go build -o build/netops-simdev ./cmd/netops-simdev   # 模拟设备（仅测试用）
 go vet ./...
 go test ./...
 go test -race ./...
@@ -62,7 +64,7 @@ Linux 发布构建示例（静态注入版本、提交与发布公钥）：
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w \
-    -X github.com/coocit/switch/edge/internal/buildinfo.Version=0.1.0-m0.3 \
+    -X github.com/coocit/switch/edge/internal/buildinfo.Version=0.1.0-m0.5 \
     -X github.com/coocit/switch/edge/internal/buildinfo.Commit=<git-sha> \
     -X github.com/coocit/switch/edge/internal/upgrade.ReleasePublicKeyB64=<Base64 公钥>" \
   -o netops-edge-linux-amd64 ./cmd/edge
@@ -84,11 +86,26 @@ internal/config/     YAML 配置、校验与密钥引用解析
 internal/installer/  systemd 单元、安装与卸载
 internal/upgrade/    离线升级验签、备份、健康检查与回滚
 internal/buildinfo/  版本信息
+internal/simdev/     模拟 SNMP 设备（Profile 加载与继承、设备数据生成、UDP 应答、控制口、清单导出，仅测试用）
 ```
+
+## 模拟设备 netops-simdev（仅测试验收用）
+
+`cmd/netops-simdev` 是进程内 SNMP v1/v2c 应答器，用于在没有真实设备时驱动“中心 → 采集器 → 设备”的完整链路（50 台设备每分钟入库、五类厂商 Profile、停设备告警 / 恢复）：
+
+```bash
+go build -o build/netops-simdev ./cmd/netops-simdev
+./build/netops-simdev -profiles ../platform/platform-core/src/main/resources/profiles \
+  -count 50 -base-ip 127.0.1.1 -port 16161 -control 127.0.0.1:16180 -inventory inventory.json
+```
+
+- 设备默认分配 `127.0.1.1` 起连续地址（仅本机回环），Profile 按 `huawei-vrp`、`h3c-comware`、`ruijie-rgos`、`cisco-ios`、`fortigate-110f-v7-6` 轮换。
+- 控制口（HTTP）：`GET /devices`、`POST /devices/<名称或地址|all>/up`、`POST /devices/<名称或地址|all>/down`，用于模拟设备停机与恢复。
+- `-inventory` 写出设备台账 JSON（name / mgmtIp / category / vendor / model / profileCode / snmpVersion / credentialRef），可直接作为中心 `POST /api/v1/devices/import` 的 `items`；community 不写入清单，由边缘本地 `snmp.credentials` 映射。
+- 完整冒烟脚本见 [`deploy/scripts/smoke-e2e.sh`](../deploy/scripts/smoke-e2e.sh) 与 [`deploy/README.md`](../deploy/README.md)。
 
 ## 未包含（后续里程碑）
 
 - Syslog（UDP 514）与 SNMP Trap（UDP 162）接收解析（`internal/syslog`、`internal/trap`，M2）。
-- 中心侧隧道管理器 `TunnelManager`（Java，SSH `-L`）与端到端隧道联调（M0-5）。
 - Windows 服务安装（`install --role agent` 仅支持 systemd）。
-- 真实网络设备 SNMP 实机校准、Rocky 8.7 实机安装验证（本增量仅在单元测试与模拟中心 / 模拟 SNMP 下验证）。
+- 真实网络设备 SNMP 实机校准、Rocky 8.7 实机安装验证（本增量仅在单元测试、模拟设备与模拟中心 / 模拟 SSH 隧道下验证）。

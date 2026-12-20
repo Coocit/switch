@@ -27,14 +27,16 @@ type SNMPValue struct {
 
 // Credential 为访问设备的 SNMP 凭据（由本地映射解析，禁止写入日志）。
 type Credential struct {
-	Version    string // "2c"（默认）| "1" | "3"
-	Community  string
-	Username   string
-	AuthProto  string // MD5 | SHA | SHA224 | SHA256 | SHA384 | SHA512
-	AuthPass   string
-	PrivProto  string // DES | AES | AES192 | AES256 | AES192C | AES256C
-	PrivPass   string
+	Version     string // "2c"（默认）| "1" | "3"
+	Community   string
+	Username    string
+	AuthProto   string // MD5 | SHA | SHA224 | SHA256 | SHA384 | SHA512
+	AuthPass    string
+	PrivProto   string // DES | AES | AES192 | AES256 | AES192C | AES256C
+	PrivPass    string
 	ContextName string
+	// Port 为 SNMP 目标 UDP 端口；0 表示标准端口 161（用于非标准端口设备与本机模拟设备）。
+	Port int
 }
 
 // Redacted 返回可安全写入日志的凭据描述（不含社区串与口令）。
@@ -83,6 +85,14 @@ func (GoSNMPFactory) Open(target string, cred Credential, timeout time.Duration)
 	return &goSNMPClient{g: g, version: g.Version}, nil
 }
 
+// snmpPort 返回有效的 SNMP 端口：未配置或越界时使用标准端口 161。
+func snmpPort(port int) uint16 {
+	if port <= 0 || port > 65535 {
+		return 161
+	}
+	return uint16(port)
+}
+
 // BuildGoSNMP 按凭据构造 gosnmp.GoSNMP（不发起网络连接）。
 func BuildGoSNMP(target string, cred Credential, timeout time.Duration) (*gosnmp.GoSNMP, error) {
 	if strings.TrimSpace(target) == "" {
@@ -93,7 +103,7 @@ func BuildGoSNMP(target string, cred Credential, timeout time.Duration) (*gosnmp
 	}
 	g := &gosnmp.GoSNMP{
 		Target:  target,
-		Port:    161,
+		Port:    snmpPort(cred.Port),
 		Timeout: timeout,
 		// 重试由作业级 Executor 统一处理，gosnmp 自身不做重试，便于区分每次尝试的结果。
 		Retries:        0,

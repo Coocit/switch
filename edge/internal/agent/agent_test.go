@@ -149,9 +149,11 @@ func fullSampler(usage Usage) *Sampler {
 			}
 			return &disk.UsageStat{Total: 1000, Used: 600, UsedPercent: 60}, nil
 		},
-		NetIO:     func(ctx context.Context) (uint64, uint64, error) { return 111, 222, nil },
-		Processes: func(ctx context.Context) ([]protocol.ProcessInfo, error) { return []protocol.ProcessInfo{{PID: 1}, {PID: 2, CPUPct: 9}, {PID: 3, CPUPct: 3}}, nil },
-		DiskPath:  "/data",
+		NetIO: func(ctx context.Context) (uint64, uint64, error) { return 111, 222, nil },
+		Processes: func(ctx context.Context) ([]protocol.ProcessInfo, error) {
+			return []protocol.ProcessInfo{{PID: 1}, {PID: 2, CPUPct: 9}, {PID: 3, CPUPct: 3}}, nil
+		},
+		DiskPath:    "/data",
 		SelfUsageFn: func() Usage { return usage },
 	}
 }

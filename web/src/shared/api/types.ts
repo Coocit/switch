@@ -47,6 +47,42 @@ export interface TunnelView {
   keepaliveIntervalSec: number;
   keepaliveCountMax: number;
   enabled: boolean;
+  /** 站点令牌的密钥引用（secret://…），中心经隧道调用边缘同步接口时携带。 */
+  siteTokenRef: string | null;
+}
+
+export type TunnelState = 'DISABLED' | 'CONFIG_ERROR' | 'CONNECTING' | 'HEALTHY' | 'DEGRADED' | 'DOWN';
+
+/** 中心隧道管理器维护的运行状态（GET /api/v1/sites/{id}/status 的 tunnelStatus）。 */
+export interface TunnelStatusView {
+  siteId: string;
+  state: TunnelState | string;
+  stateLabel: string;
+  message: string;
+  connectedAt: number | null;
+  lastSyncAt: number | null;
+  lastSuccessAt: number | null;
+  consecutiveFailures: number;
+  reconnects: number;
+  nextRetryAt: number | null;
+  clockSkewMs: number | null;
+  clockSkewWarning: boolean;
+  queueCount: number;
+  queueBytes: number;
+  collectorId: string | null;
+  collectorVersion: string | null;
+  localAddress: string | null;
+  lastAccepted: number;
+  lastDuplicate: number;
+  lastRejected: number;
+  updatedAt: number | null;
+}
+
+/** 密钥管理条目（只含引用与元数据，不含明文）。 */
+export interface SecretInfo {
+  ref: string;
+  kekVersion: number;
+  updatedAt: number;
 }
 
 export type AccessMode = 'direct' | 'ssh_tunnel';
@@ -95,6 +131,7 @@ export interface SiteStatusView {
   collectors: CollectorStats;
   devices: DeviceStats;
   tunnel: TunnelView | null;
+  tunnelStatus: TunnelStatusView | null;
   serverTime: number;
 }
 

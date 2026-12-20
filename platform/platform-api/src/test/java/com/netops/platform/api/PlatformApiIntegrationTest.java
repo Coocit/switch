@@ -72,10 +72,15 @@ import org.springframework.test.context.DynamicPropertySource;
 class PlatformApiIntegrationTest {
 
     private static final Path DATA_DIR;
+    private static final Path WEB_DIR;
 
     static {
         try {
             DATA_DIR = Files.createTempDirectory("netops-api-it-");
+            WEB_DIR = Files.createTempDirectory("netops-api-web-");
+            Files.writeString(WEB_DIR.resolve("index.html"), "<!doctype html><html><body><div id=\"root\">NOP-WEB-SHELL</div></body></html>");
+            Files.createDirectories(WEB_DIR.resolve("assets"));
+            Files.writeString(WEB_DIR.resolve("assets/app-abc123.js"), "console.log('nop-asset');");
         } catch (IOException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -84,6 +89,7 @@ class PlatformApiIntegrationTest {
     @DynamicPropertySource
     static void dataDir(DynamicPropertyRegistry registry) {
         registry.add("netops.data-dir", () -> DATA_DIR.toString());
+        registry.add("netops.web.dir", () -> WEB_DIR.toString());
     }
 
     private static final String ADMIN_PASSWORD = "Admin@12345";
@@ -102,6 +108,8 @@ class PlatformApiIntegrationTest {
     private MonitorService monitor;
     @Autowired
     private EventWebSocketHandler wsHandler;
+    @Autowired
+    private com.netops.platform.core.tunnel.TunnelManager tunnelManager;
 
     // 跨用例共享的数据（按 @Order 顺序建立）
     private static String adminToken;
@@ -1838,5 +1846,114 @@ class PlatformApiIntegrationTest {
         ResponseEntity<JsonNode> plain = sendResults(collectorId, collectorToken, plainResult);
         assertOk(plain);
         assertEquals(1, data(plain).get("accepted").asInt());
+    }
+    @Test
+    @Order(19)
+    void secretsAndTunnelSiteToken() {
+        String t = admin();
+        String viewer = loginToken("viewer1", USER_PASSWORD);
+        // 无 setting:manage 权限 → 403
+        assertError(get("/api/v1/secrets", viewer), 403, "NOP-2101");
+        assertError(put("/api/v1/secrets", viewer, obj("ref", "secret://x", "value", "v")), 403, "NOP-2101");
+        assertError(delete("/api/v1/secrets?ref=secret://x", viewer), 403, "NOP-2101");
+        assertError(get("/api/v1/secrets", null), 401, "NOP-2001");
+
+        ResponseEntity<JsonNode> empty = get("/api/v1/secrets", t);
+        assertOk(empty);
+        assertEquals(0, data(empty).size());
+
+        // 校验：引用必须是 secret://，值不能为空
+        assertError(put("/api/v1/secrets", t, obj("ref", "cred://local", "value", "v")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj("ref", "secret://../escape", "value", "v")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ/key", "value", "")), 400, "NOP-1001");
+        assertError(put("/api/v1/secrets", t, obj()), 400, "NOP-1001");
+        assertError(delete("/api/v1/secrets", t), 400, "NOP-1001");
+        assertError(delete("/api/v1/secrets?ref=bad", t), 400, "NOP-1001");
+
+        // 写入私钥与站点令牌：响应与列表不回显明文
+        String keyPem = "-----BEGIN PRIVATE KEY-----\nSENSITIVE-KEY-MATERIAL\n-----END PRIVATE KEY-----";
+        String siteToken = "site-token-SENSITIVE-0001";
+        ResponseEntity<JsonNode> putKey = put("/api/v1/secrets", t, obj("ref", " secret://tunnels/SZ-IDC-02/key ", "value", keyPem));
+        assertOk(putKey);
+        assertEquals("secret://tunnels/SZ-IDC-02/key", data(putKey).get("ref").asText());
+        assertEquals(1, data(putKey).get("kekVersion").asInt());
+        assertFalse(putKey.getBody().toString().contains("SENSITIVE"));
+        long firstUpdated = data(putKey).get("updatedAt").asLong();
+        assertOk(put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ-IDC-02/site-token", "value", siteToken)));
+        ResponseEntity<JsonNode> upd = put("/api/v1/secrets", t, obj("ref", "secret://tunnels/SZ-IDC-02/key", "value", keyPem));
+        assertOk(upd);
+        assertTrue(data(upd).get("updatedAt").asLong() >= firstUpdated);
+
+        ResponseEntity<JsonNode> list = get("/api/v1/secrets", t);
+        assertOk(list);
+        assertEquals(2, data(list).size());
+        assertFalse(list.getBody().toString().contains("SENSITIVE"));
+        String stored = jdbc.queryForObject("SELECT cipher_text FROM secret_ref WHERE ref = 'secret://tunnels/SZ-IDC-02/site-token'", String.class);
+        assertFalse(stored.contains(siteToken), "库中只保存密文");
+        assertTrue(stored.startsWith("v1:1:"));
+
+        // 审计只记录引用，不记录明文
+        Map<String, Object> auditRow = jdbc.queryForMap("SELECT action, object_type, object_id, \"before\", \"after\" FROM audit_log "
+                + "WHERE action = 'secret.create' AND object_id = 'secret://tunnels/SZ-IDC-02/site-token' ORDER BY id DESC LIMIT 1");
+        String auditText = String.valueOf(auditRow);
+        assertFalse(auditText.contains(siteToken), "审计不得包含明文");
+        assertTrue(auditText.contains("secret://tunnels/SZ-IDC-02/site-token"));
+
+        // 站点 B 配置隧道站点令牌引用：非法引用 400，合法引用保存并回显引用本身
+        ObjectNode badTunnel = obj("sshHost", "jumpserver-nat01", "sshPort", 20005, "sshUser", "tunnel",
+                "keyRef", "secret://tunnels/SZ-IDC-02/key", "hostKeyFingerprint", "SHA256:abcdef",
+                "siteTokenRef", "plain-token");
+        assertError(put("/api/v1/sites/" + siteB, t, obj("accessMode", "ssh_tunnel", "tunnel", badTunnel)), 400, "NOP-1001");
+        badTunnel.put("siteTokenRef", "secret://tunnels/SZ-IDC-02/site-token");
+        ResponseEntity<JsonNode> okTunnel = put("/api/v1/sites/" + siteB, t, obj("accessMode", "ssh_tunnel", "tunnel", badTunnel));
+        assertOk(okTunnel);
+        assertEquals("secret://tunnels/SZ-IDC-02/site-token", data(okTunnel).get("tunnel").get("siteTokenRef").asText());
+
+        // 隧道管理器 tick：测试环境未配置 netops.tunnel.ca-file → 配置错误状态，不尝试建链
+        tunnelManager.tick();
+        ResponseEntity<JsonNode> st = get("/api/v1/sites/" + siteB + "/status", t);
+        assertOk(st);
+        JsonNode ts = data(st).get("tunnelStatus");
+        assertFalse(ts == null || ts.isNull(), "应返回隧道运行状态");
+        assertEquals("CONFIG_ERROR", ts.get("state").asText());
+        assertEquals("配置错误", ts.get("stateLabel").asText());
+        assertTrue(ts.get("message").asText().contains("netops.tunnel.ca-file"), ts.get("message").asText());
+        assertTrue(ts.get("localAddress").isNull());
+        // 非隧道站点无运行状态
+        ResponseEntity<JsonNode> stA = get("/api/v1/sites/" + siteA + "/status", t);
+        assertTrue(data(stA).get("tunnelStatus") == null || data(stA).get("tunnelStatus").isNull());
+
+        // 删除密钥
+        assertOk(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t));
+        assertError(delete("/api/v1/secrets?ref=secret://tunnels/SZ-IDC-02/key", t), 404, "NOP-3001");
+        assertEquals(1, data(get("/api/v1/secrets", t)).size());
+    }
+    @Test
+    @Order(20)
+    void staticWebHostingWithSpaFallback() {
+        // 首页与静态资源无需登录即可获取（与后端同端口托管前端）
+        ResponseEntity<String> index = rest.getForEntity("/", String.class);
+        assertEquals(200, index.getStatusCode().value());
+        assertTrue(index.getBody() != null && index.getBody().contains("NOP-WEB-SHELL"));
+        ResponseEntity<String> asset = rest.getForEntity("/assets/app-abc123.js", String.class);
+        assertEquals(200, asset.getStatusCode().value());
+        assertTrue(asset.getBody() != null && asset.getBody().contains("nop-asset"));
+        // SPA 路由（不带扩展名）回退到 index.html
+        ResponseEntity<String> route = rest.getForEntity("/topology", String.class);
+        assertEquals(200, route.getStatusCode().value());
+        assertTrue(route.getBody() != null && route.getBody().contains("NOP-WEB-SHELL"));
+        ResponseEntity<String> deep = rest.getForEntity("/settings/secrets", String.class);
+        assertEquals(200, deep.getStatusCode().value());
+        assertTrue(deep.getBody() != null && deep.getBody().contains("NOP-WEB-SHELL"));
+        // 缺失的带扩展名静态资源不回退 → 404
+        ResponseEntity<String> missing = rest.getForEntity("/assets/missing-xyz.js", String.class);
+        assertEquals(404, missing.getStatusCode().value());
+        assertFalse(missing.getBody() != null && missing.getBody().contains("NOP-WEB-SHELL"));
+        // 接口路径：未认证仍返回 401 信封，不会回退到前端页面
+        assertError(get("/api/v1/no-such-endpoint", null), 401, "NOP-2001");
+        assertError(get("/api/v1/no-such-endpoint", admin()), 404, "NOP-3001");
+        ResponseEntity<String> internal = rest.getForEntity("/internal/v1/no-such", String.class);
+        assertNotEquals(200, internal.getStatusCode().value());
+        assertFalse(internal.getBody() != null && internal.getBody().contains("NOP-WEB-SHELL"));
     }
 }

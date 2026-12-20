@@ -5,6 +5,37 @@
 
 ## [未发布]
 
+## [0.1.0-m0.5] 部署与安装、中心侧 SSH 隧道管理、模拟设备与端到端冒烟（deploy）
+
+### 新增
+- 部署脚本 `deploy/`：
+  - `start-center.sh`：一条命令起后端 + 前端——按需构建 `web/dist` 与中心可执行 jar（源码更新自动重建，支持 `--port`、`--rebuild`、`--no-build`），以 `NETOPS_WEB_DIR` 指向前端目录启动中心，同端口提供页面与 API。
+  - `scripts/install-center.sh` + `systemd/netops-platform.service` + `config/netops.env.example`：Rocky 8.7 离线安装（检查 Java 21、创建 `netops` 用户与 `/opt/netops` `/etc/netops` `/var/lib/netops`、生成随机 KEK / JWT / 初始管理员口令的 `netops.env` 权限 600、安装加固的 systemd 单元并启动、等待 `/api/v1/health` 返回 `db=up`）。
+  - `scripts/build-offline.sh`：构建 `netops-platform-<版本>-linux-x64.tar.gz`（platform.jar + web/ + 安装脚本 + systemd 单元 + 配置示例）与 `netops-edge-<版本>-linux-x64.tar.gz`（linux/amd64 静态链接的 `netops-edge` 与 `netops-simdev`）及 `SHA256SUMS`。
+  - `scripts/smoke-e2e.sh`：本机端到端冒烟（真实启动中心 jar + `netops-simdev` 50 台模拟设备 + `netops-edge collector`），经真实 API 完成登录、建站、生成注册令牌、导入 50 台设备、采集入库与校验；`--with-alarm` 追加停设备 2 分钟内告警与恢复自动转恢复态。
+  - `README.md`：脚本用法、离线安装步骤、`ssh_tunnel` 站点配置与验证方式、已验证与未实机验证项。
+- 中心同端口托管 Web 前端（`platform-api`）：`WebStaticConfig` 按 `netops.web.dir`（`NETOPS_WEB_DIR`）托管 `web/dist`，前端路由回退 `index.html`、缺失静态资源 404、`/api` `/internal` `/ws` 等接口路径永不回退；`SpaIndexController` 将 `/` 转发到 `index.html`；`AuthFilter` 对前端静态资源与 SPA 路由不做令牌校验；`application.yml` 关闭默认静态映射并支持 `NETOPS_PORT` / `NETOPS_DATA_DIR` 环境变量。
+- 中心密钥存储与密钥管理接口：`SecretStore`（`secret://<键>` 引用、AES-256-GCM 加密、写入/覆盖/解析/删除/列表）；`V3__tunnel_site_token.sql` 为 `site_tunnel` 增加 `site_token_ref`；`/api/v1/secrets`（需 `setting:manage`，列表只返回引用 / KEK 版本 / 更新时间，审计只记引用不记明文）。
+- 中心侧 SSH 隧道采集管理（`platform-core` `tunnel` 包）：`TunnelConfig` / `TunnelState` / `TunnelStatus`；`MinaSshForwarder`（Apache MINA sshd 2.14.0，SSH 公钥认证、强制主机指纹校验、心跳保活、本地端口转发）；`HttpsEdgeSyncClient`（经隧道调用 `https://127.0.0.1:<本地转发端口>/internal/v1/sync`，`X-Site-Token`，CA 证书链校验、不做主机名校验）；`TunnelManager`（按站点对账配置、建链、周期同步、`hasMore` 连续补传、失败降级 / 连续失败断开按 2、4、8… 秒退避重连、采集器登记心跳、时钟偏差检测与 `site.tunnel` 事件、凭据不进入日志与事件）；`TunnelBeansConfig`、`MonitorScheduler` 每周期驱动 `tick()`；站点接口支持 `siteTokenRef`，`/api/v1/sites/{id}/status` 返回 `tunnelStatus`。
+- 前端：系统设置新增“密钥管理”页面（需 `setting:manage`；列表只展示引用 / KEK 版本 / 更新时间，写入或覆盖后明文不回显，删除二次确认）；站点表单新增 `siteTokenRef`；顶栏档位条旁显示当前站点隧道状态徽标，站点设置页显示隧道运行状态面板（状态、消息、队列积压、时钟偏差、建链 / 最近成功同步 / 下次重试时间、重连次数、最近入库统计）；订阅 `site.tunnel` 事件刷新站点状态。
+- 边缘端：SNMP 凭据支持自定义 UDP 端口（`snmp.credentials.<ref>.port`，默认 161）；模拟设备 `netops-simdev`（Profile 目录加载与继承合并、50 台默认混合 Profile、SNMP v1/v2c Get/GetNext/GetBulk/Walk、控制口 up/down、设备台账清单导出，仅测试用）；`internal/buildinfo` 版本更新为 `0.1.0-m0.5`。
+
+### 变更
+- 根目录 `VERSION`、`web/package.json` / `package-lock.json`、`edge/internal/buildinfo` 更新为 `0.1.0-m0.5`；根 `README.md` 快速开始改为 `./deploy/start-center.sh`、冒烟与离线包脚本；`edge/README.md` 补充 SNMP 端口、`netops-simdev` 用法与隧道管理器说明。
+
+### 测试
+- `platform-core` 新增：`SecretStoreTest`（5）、`TunnelManagerTest`（10）、`MinaSshForwarderTest`（8，进程内 MINA sshd）、`HttpsEdgeSyncClientTest`（6，进程内 HTTPS）、`TunnelEndToEndTest`（3：`TunnelManager` → 真实 `MinaSshForwarder` → 进程内 sshd → 真实 `HttpsEdgeSyncClient` → 进程内 HTTPS 模拟采集器 `/internal/v1/sync` → `ResultIngestor` 入库；覆盖 `hasMore` 补传、时钟偏差超阈值、连续失败断开重连后恢复补传与幂等去重）；`MigrationTest` 更新为 3 个迁移。
+- `platform-api` 集成测试新增：密钥管理（越权 403、引用/内容校验 400、密文存储、审计无明文、删除与 404）与隧道站点 `siteTokenRef` / `tunnelStatus`（未配置 CA 时为 `CONFIG_ERROR`）；静态托管（首页、资源、深链回退、缺失资源 404、接口 401/404 不回退）。
+- `edge`：`TestBuildGoSNMPPort`、`TestSNMPCredentialPort`、`simdev_test.go`（Profile 加载合并与错误、默认 50 台构建、SNMP 端到端 Get/GetNext/GetBulk/Walk、community 与停机、控制口与清单、端口占用）。
+- 前端：新增 `secrets.test.ts`（引用与内容校验、请求体构造、隧道状态语义映射），更新站点 / 令牌请求构造与档位状态测试夹具。
+
+### 未包含 / 未实机验证
+- `install-center.sh` 与 systemd 单元未在 Rocky 8.7 实机上执行（开发机为 Windows，无 systemd）。
+- ssh_tunnel 全链路在进程内 MINA sshd 与模拟采集器 HTTPS 服务上验证，未在真实 Rocky 跳板机 + 真实 OpenSSH `sshd` + 真实 `netops-edge` 二进制之间联调；`jumpserver-nat01` 新端口映射、跳板机账号与 ACL 由用户侧提供。
+- 厂商 OID 未在真实网络设备上 snmpwalk 校准；模拟设备数据仅用于链路与验收验证。
+- PostgreSQL、双实例、反向代理 / TLS 终止（中心 443）未包含在 M0；SQLite 为当前唯一存储。
+
+
 ## [0.1.0-m0.4] Web 前端骨架（web）
 
 ### 新增

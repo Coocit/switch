@@ -1,0 +1,34 @@
+# NetOps 中心平台 systemd 单元（由 scripts/install-center.sh 安装到 /etc/systemd/system/netops-platform.service 并按实际路径替换占位符）
+# 占位符：@USER@ @PREFIX@ @DATA_DIR@ @CONFIG_DIR@ @JAVA@ @PORT@
+[Unit]
+Description=NetOps Platform Center (API + Web)
+Documentation=file://@PREFIX@/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@DATA_DIR@
+EnvironmentFile=@CONFIG_DIR@/netops.env
+ExecStart=@JAVA@ -Xms256m -Xmx1g -XX:+ExitOnOutOfMemoryError -jar @PREFIX@/platform.jar --server.port=${NETOPS_PORT} --netops.data-dir=${NETOPS_DATA_DIR} --netops.web.dir=${NETOPS_WEB_DIR} --spring.config.additional-location=optional:file:@CONFIG_DIR@/application.yml
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=40
+SuccessExitStatus=143
+LimitNOFILE=65536
+
+# 安全加固：仅数据目录可写；/opt、/etc 只读
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=@DATA_DIR@
+
+[Install]
+WantedBy=multi-user.target

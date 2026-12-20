@@ -378,7 +378,11 @@ func TestExecutorValidationAndErrorCodes(t *testing.T) {
 		{name: "walk maxRows 非法", job: baseJob(protocol.JobOp{Op: "walk", OID: "1.3.6", MaxRows: 0}), wantCode: protocol.ErrParse, wantMsg: "maxRows", wantOpens: 1},
 		{name: "table 缺少列", job: baseJob(protocol.JobOp{Op: "table", MaxRows: 5}), wantCode: protocol.ErrParse, wantMsg: "缺少列 oids", wantOpens: 1},
 		{name: "table maxRows 非法", job: baseJob(protocol.JobOp{Op: "table", OIDs: []string{"1.3.6"}, MaxRows: -1}), wantCode: protocol.ErrParse, wantMsg: "maxRows", wantOpens: 1},
-		{name: "目标为空", job: func() protocol.Job { j := baseJob(protocol.JobOp{Op: "get", OIDs: []string{"1.3.6"}}); j.Target = ""; return j }(), wantCode: protocol.ErrParse, wantMsg: "目标地址"},
+		{name: "目标为空", job: func() protocol.Job {
+			j := baseJob(protocol.JobOp{Op: "get", OIDs: []string{"1.3.6"}})
+			j.Target = ""
+			return j
+		}(), wantCode: protocol.ErrParse, wantMsg: "目标地址"},
 		{name: "凭据解析失败", job: baseJob(protocol.JobOp{Op: "get", OIDs: []string{"1.3.6"}}),
 			creds: CredentialProviderFunc(func(ref string) (Credential, error) { return Credential{}, errors.New("未映射") }), wantCode: protocol.ErrAuth, wantMsg: "凭据解析失败"},
 		{name: "打开失败默认 UNREACHABLE", job: baseJob(protocol.JobOp{Op: "get", OIDs: []string{"1.3.6"}}), openErr: errors.New("boom"), wantCode: protocol.ErrUnreachable, wantOpens: 1},
@@ -993,7 +997,9 @@ func TestRunnerFailureAndTradingSpacing(t *testing.T) {
 
 type failingSink struct{}
 
-func (failingSink) Push(id string, result []byte) (bool, error) { return false, errors.New("disk full") }
+func (failingSink) Push(id string, result []byte) (bool, error) {
+	return false, errors.New("disk full")
+}
 
 func TestResultID(t *testing.T) {
 	a := ResultID(protocol.Result{JobID: "j-d-1", CollectedAt: 100})
@@ -1001,5 +1007,15 @@ func TestResultID(t *testing.T) {
 	c := ResultID(protocol.Result{JobID: "j-d-1", CollectedAt: 101})
 	if a != b || a == c {
 		t.Fatalf("幂等 ID 生成不符：%s %s %s", a, b, c)
+	}
+}
+
+func TestBuildGoSNMPPort(t *testing.T) {
+	cases := map[int]uint16{0: 161, -5: 161, 70000: 161, 16161: 16161, 1: 1, 65535: 65535}
+	for in, want := range cases {
+		g, err := BuildGoSNMP("127.0.0.2", Credential{Version: "2c", Community: "c", Port: in}, time.Second)
+		if err != nil || g.Port != want {
+			t.Fatalf("Port=%d 期望 %d，实际 %+v err=%v", in, want, g, err)
+		}
 	}
 }

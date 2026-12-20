@@ -34,9 +34,9 @@ type Usage struct {
 
 // Strategy 为一次采样的实际参数。
 type Strategy struct {
-	IntervalSec  int
+	IntervalSec   int
 	ProcessesTopN int
-	Throttled    bool
+	Throttled     bool
 }
 
 // NextStrategy 计算下一次采样参数：

@@ -26,17 +26,17 @@ const (
 
 // 默认值（与 13 号部署手册 §4.4 示例一致）。
 const (
-	DefaultHeartbeatDirectSec   = 30
-	DefaultHeartbeatTunnelSec   = 15
-	DefaultUploadSec            = 5
-	DefaultBatchMaxResults      = 500
-	DefaultQueueMaxBytes        = int64(500 << 20) // 500 MB
-	DefaultQueueMaxAgeHours     = 72
-	DefaultStateDir             = "/var/lib/netops-edge"
-	DefaultLoopback             = "127.0.0.1:8443"
-	DefaultAgentListen          = "0.0.0.0:8444"
-	MaxResultsPerBatch          = 1000
-	maxSecretFileBytes          = 64 << 10
+	DefaultHeartbeatDirectSec = 30
+	DefaultHeartbeatTunnelSec = 15
+	DefaultUploadSec          = 5
+	DefaultBatchMaxResults    = 500
+	DefaultQueueMaxBytes      = int64(500 << 20) // 500 MB
+	DefaultQueueMaxAgeHours   = 72
+	DefaultStateDir           = "/var/lib/netops-edge"
+	DefaultLoopback           = "127.0.0.1:8443"
+	DefaultAgentListen        = "0.0.0.0:8444"
+	MaxResultsPerBatch        = 1000
+	maxSecretFileBytes        = 64 << 10
 )
 
 // SiteConfig 为站点信息。
@@ -109,23 +109,25 @@ type SNMPEntry struct {
 	PrivPassRef  string `yaml:"privPassRef"`
 	PrivPass     string `yaml:"privPass"`
 	ContextName  string `yaml:"contextName"`
+	// Port 为 SNMP UDP 端口，留空或 0 表示标准端口 161。
+	Port int `yaml:"port"`
 }
 
 // SNMPConfig 为本地凭据映射：credentialRef → 凭据；Default 为未命中映射时的兜底。
 type SNMPConfig struct {
-	Default     *SNMPEntry          `yaml:"default"`
+	Default     *SNMPEntry           `yaml:"default"`
 	Credentials map[string]SNMPEntry `yaml:"credentials"`
 }
 
 // Config 为 collector.yaml 的完整结构。
 type Config struct {
-	Site      SiteConfig              `yaml:"site"`
-	Center    CenterConfig            `yaml:"center"`
-	Collector CollectorSettings       `yaml:"collector"`
-	Tunnel    TunnelConfig            `yaml:"tunnel"`
-	SNMP      SNMPConfig              `yaml:"snmp"`
-	Secrets   map[string]string       `yaml:"secrets"`
-	Policy    policy.LocalPolicy      `yaml:"policy"`
+	Site      SiteConfig         `yaml:"site"`
+	Center    CenterConfig       `yaml:"center"`
+	Collector CollectorSettings  `yaml:"collector"`
+	Tunnel    TunnelConfig       `yaml:"tunnel"`
+	SNMP      SNMPConfig         `yaml:"snmp"`
+	Secrets   map[string]string  `yaml:"secrets"`
+	Policy    policy.LocalPolicy `yaml:"policy"`
 }
 
 // AgentCollectorConfig 为 Agent 连接的采集器地址（8444）。
@@ -160,12 +162,12 @@ type HostConfig struct {
 
 // AgentConfig 为 agent.yaml 的完整结构。
 type AgentConfig struct {
-	Site      SiteConfig            `yaml:"site"`
-	Collector AgentCollectorConfig  `yaml:"collector"`
-	Host      HostConfig            `yaml:"host"`
-	Secrets   map[string]string     `yaml:"secrets"`
-	Policy    policy.LocalPolicy    `yaml:"policy"`
-	StateDir  string                `yaml:"stateDir"`
+	Site      SiteConfig           `yaml:"site"`
+	Collector AgentCollectorConfig `yaml:"collector"`
+	Host      HostConfig           `yaml:"host"`
+	Secrets   map[string]string    `yaml:"secrets"`
+	Policy    policy.LocalPolicy   `yaml:"policy"`
+	StateDir  string               `yaml:"stateDir"`
 }
 
 // DefaultCollector 返回带默认值的采集器配置。
@@ -470,6 +472,10 @@ func resolveEntry(e SNMPEntry, resolver SecretResolver) (collector.Credential, e
 		AuthProto:   e.AuthProto,
 		PrivProto:   e.PrivProto,
 		ContextName: e.ContextName,
+		Port:        e.Port,
+	}
+	if e.Port < 0 || e.Port > 65535 {
+		return cred, fmt.Errorf("port 必须在 1–65535 之间（留空或 0 表示标准端口 161），当前为 %d", e.Port)
 	}
 	var err error
 	if cred.Community, err = pick(e.CommunityRef, e.Community, resolver); err != nil {

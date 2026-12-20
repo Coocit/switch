@@ -36,11 +36,11 @@ var ReleasePublicKeyB64 = ""
 
 // 校验与健康检查错误。
 var (
-	ErrNoPublicKey     = errors.New("未内置发布公钥，拒绝升级")
-	ErrHashMismatch    = errors.New("升级包 SHA-256 与 SHA256SUMS 不一致")
+	ErrNoPublicKey      = errors.New("未内置发布公钥，拒绝升级")
+	ErrHashMismatch     = errors.New("升级包 SHA-256 与 SHA256SUMS 不一致")
 	ErrSignatureInvalid = errors.New("升级包签名校验失败")
 	ErrTradingProtected = errors.New("当前处于交易时段（TRADING 强保护档位），禁止升级")
-	ErrHealthCheck     = errors.New("升级后健康检查失败，已自动回滚到上一版本")
+	ErrHealthCheck      = errors.New("升级后健康检查失败，已自动回滚到上一版本")
 )
 
 // DefaultHealthTimeout 为升级后健康检查的最长等待时间。
@@ -198,11 +198,11 @@ type Options struct {
 	// HealthURL 为本机健康端点（可选，如 https://127.0.0.1:8443/internal/v1/ping）；为空时仅检查服务进程存活。
 	HealthURL string
 	// HealthToken 为探测 HealthURL 时附带的 X-Site-Token（可选）。
-	HealthToken   string
-	HealthTimeout time.Duration // 默认 20 秒
+	HealthToken    string
+	HealthTimeout  time.Duration // 默认 20 秒
 	HealthInterval time.Duration // 默认 500 毫秒
-	StablePeriod  time.Duration // 连续健康时长，默认 2 秒（用于识别“启动即退出”）
-	Runner        CommandRunner
+	StablePeriod   time.Duration // 连续健康时长，默认 2 秒（用于识别“启动即退出”）
+	Runner         CommandRunner
 	// Slot 返回当前生效档位；为 nil 时视为交易时段（拒绝升级，fail closed）。
 	Slot  func(now time.Time) policy.Effective
 	Now   func() time.Time
@@ -217,18 +217,18 @@ type Options struct {
 
 // Result 为升级结果。
 type Result struct {
-	Verified      bool   `json:"verified"`
-	SHA256        string `json:"sha256,omitempty"`
-	BackedUp      bool   `json:"backedUp"`
-	BackupPath    string `json:"backupPath,omitempty"`
-	Replaced      bool   `json:"replaced"`
-	Restarted     bool   `json:"restarted"`
-	HealthOK      bool   `json:"healthOk"`
-	RolledBack    bool   `json:"rolledBack"`
-	CurrentPath   string `json:"currentPath"`
-	Service       string `json:"service"`
-	Package       string `json:"package,omitempty"`
-	Message       string `json:"message,omitempty"`
+	Verified    bool   `json:"verified"`
+	SHA256      string `json:"sha256,omitempty"`
+	BackedUp    bool   `json:"backedUp"`
+	BackupPath  string `json:"backupPath,omitempty"`
+	Replaced    bool   `json:"replaced"`
+	Restarted   bool   `json:"restarted"`
+	HealthOK    bool   `json:"healthOk"`
+	RolledBack  bool   `json:"rolledBack"`
+	CurrentPath string `json:"currentPath"`
+	Service     string `json:"service"`
+	Package     string `json:"package,omitempty"`
+	Message     string `json:"message,omitempty"`
 }
 
 // Applier 执行一次离线升级。

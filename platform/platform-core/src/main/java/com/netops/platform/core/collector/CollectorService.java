@@ -124,6 +124,27 @@ public class CollectorService {
         return info.filter(c -> c.revokedAt() == null);
     }
 
+    /**
+     * 隧道站点的采集器记录：采集器不主动连中心，由中心隧道管理器代为登记与心跳。
+     * 记录不带长期令牌（token_hash 为空），因此无法通过 /internal/v1 直连接口认证；已吊销的记录不复用，会新建一条。
+     *
+     * @return 采集器 ID
+     */
+    public String ensureTunnelCollector(String siteId, String name) {
+        List<String> ids = jdbc.query("SELECT id FROM collector WHERE site_id = ? AND name = ? AND role = ? "
+                        + "AND token_hash IS NULL AND revoked_at IS NULL ORDER BY created_at LIMIT 1",
+                (rs, i) -> rs.getString(1), siteId, name, CollectorInfo.ROLE_COLLECTOR);
+        if (!ids.isEmpty()) {
+            return ids.get(0);
+        }
+        long now = clock.millis();
+        String id = Ids.newId(Ids.COLLECTOR);
+        jdbc.update("INSERT INTO collector (id, site_id, name, role, status, queue_count, queue_bytes, enrolled_at, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)",
+                id, siteId, name, CollectorInfo.ROLE_COLLECTOR, CollectorInfo.STATUS_OFFLINE, now, now);
+        return id;
+    }
+
     /** 处理心跳：更新最近心跳时间、在线状态、版本、队列积压、时钟偏差与来源 IP。返回是否命中有效采集器。 */
     public boolean heartbeat(String collectorId, String version, String slot, int queueCount, long queueBytes,
                              Long clockSkewMs, String ip, long now) {
