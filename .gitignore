@@ -1,0 +1,27 @@
+# ---- 文档、项目记录与调研资料（仅本地保留，不进入版本库）----
+/docs/
+/.claude/
+/.research/
+/tools/
+
+# ---- 构建产物与依赖 ----
+target/
+node_modules/
+dist/
+build/
+*.class
+
+# ---- 运行时数据与日志 ----
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+
+# ---- IDE / 系统文件 ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
