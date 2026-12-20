@@ -17,6 +17,8 @@ public final class Topics {
     public static final String TASK_PROGRESS = "task.progress";
     /** 站点档位切换。 */
     public static final String SITE_SLOT = "site.slot";
+    /** 隧道站点（ssh_tunnel）隧道状态变化。 */
+    public static final String SITE_TUNNEL = "site.tunnel";
     /** 订阅全部主题的通配符。 */
     public static final String ALL = "*";
 
