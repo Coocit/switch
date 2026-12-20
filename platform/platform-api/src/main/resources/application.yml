@@ -1,0 +1,56 @@
+# NetOps 平台中心服务配置（M0）
+# 凭据类配置只通过环境变量注入：NETOPS_ADMIN_PASSWORD、NETOPS_KEK、NETOPS_JWT_SECRET；未注入时进入开发模式（见 README 与 13 部署手册）。
+server:
+  port: 8080
+  error:
+    include-stacktrace: never
+    include-message: never
+
+spring:
+  application:
+    name: netops-platform
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: always
+    serialization:
+      write-dates-as-timestamps: true
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 4MB
+
+netops:
+  version: 0.1.0
+  data-dir: ./data
+  # 初始管理员密码（仅首次建库且库中无用户时使用）；留空则随机生成并写入 <data-dir>/admin-initial-password.txt
+  admin-password: ${NETOPS_ADMIN_PASSWORD:}
+  # 设备离线判定阈值（毫秒）：超过该时长未收到成功采集结果即判定离线
+  offline-threshold-ms: 90000
+  alarm:
+    # 已恢复告警保留时长（毫秒），超期自动归档为 cleared
+    recovered-retain-ms: 86400000
+  collector:
+    # 采集器心跳超时（毫秒），超时标记离线
+    stale-ms: 90000
+  scheduler:
+    enabled: true
+    tick-ms: 5000
+    initial-delay-ms: 5000
+  security:
+    # 32 字节随机数的 Base64；留空则开发模式在数据目录生成 kek.key / jwt.key
+    kek: ${NETOPS_KEK:}
+    jwt-secret: ${NETOPS_JWT_SECRET:}
+    jwt-ttl-ms: 28800000
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    root: INFO
+    com.netops: INFO
