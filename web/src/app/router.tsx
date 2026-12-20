@@ -9,7 +9,7 @@ import { TopologyPage } from '../features/topology/TopologyPage';
 import { DeviceListPage } from '../features/device/DeviceListPage';
 import { MetricsPage } from '../features/metrics/MetricsPage';
 import { AlarmListPage } from '../features/alarm/AlarmListPage';
-import { AuditPage } from '../features/logs/AuditPage';
+import { AuditPage } from '../features/audit/AuditPage';
 import { ToolsPage } from '../features/tools/ToolsPage';
 import { SitesPage } from '../features/settings/SitesPage';
 import { TokensPage } from '../features/settings/TokensPage';
