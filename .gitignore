@@ -10,6 +10,7 @@ node_modules/
 dist/
 build/
 *.class
+*.tsbuildinfo
 
 # ---- 运行时数据与日志 ----
 /data/
