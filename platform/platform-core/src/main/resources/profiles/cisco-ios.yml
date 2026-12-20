@@ -1,0 +1,47 @@
+# 思科 IOS / IOS-XE / NX-OS（企业 OID 前缀 1.3.6.1.4.1.9）
+code: cisco-ios
+name: 思科 IOS / IOS-XE / NX-OS
+vendor: cisco
+priority: 20
+extends: generic-snmp
+match:
+  oidPrefixes: ["1.3.6.1.4.1.9"]
+  descrContains: ["Cisco IOS", "Cisco NX-OS", "IOS-XE", "Cisco Internetwork Operating System"]
+interfaceTable:
+  name: ifTable
+  columns:
+    ifName: "1.3.6.1.2.1.31.1.1.1.1"
+    ifAlias: "1.3.6.1.2.1.31.1.1.1.18"
+metrics:
+  - name: cpu_usage
+    oid: "1.3.6.1.4.1.9.2.1.56.1.8"
+    op: walk
+    type: integer
+    unit: percent
+    agg: max
+    maxRows: 256
+    description: CPU 5 分钟均值 cpmCPUTotal5minRev（多个 CPU 取最大值）
+  - name: mem_used
+    oid: "1.3.6.1.4.1.9.2.1.8.1.5"
+    op: walk
+    type: gauge
+    unit: bytes
+    agg: sum
+    maxRows: 256
+    description: 内存池已用字节数 ciscoMemoryPoolUsed（各内存池求和）
+  - name: mem_free
+    oid: "1.3.6.1.4.1.9.2.1.8.1.6"
+    op: walk
+    type: gauge
+    unit: bytes
+    agg: sum
+    maxRows: 256
+    description: 内存池空闲字节数 ciscoMemoryPoolFree（各内存池求和）
+derived:
+  - name: mem_usage
+    kind: percent_of_sum
+    left: mem_used
+    right: mem_free
+    scale: 100
+    unit: percent
+    description: 内存使用率 = 已用 / (已用 + 空闲) × 100

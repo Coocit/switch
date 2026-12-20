@@ -1,0 +1,17 @@
+# 锐捷 RGOS 系列（企业 OID 前缀 1.3.6.1.4.1.4881）
+# 说明：锐捷 CPU / 内存 / 温度的私有 OID 尚未经实机 snmpwalk 校准，按“不臆造 OID”约定暂不提供；
+# 实机校准后，在版本层（如 ruijie-rgos-v11.yml，extends 本文件）通过 metrics 覆盖补充，边缘无需改动。
+code: ruijie-rgos
+name: 锐捷 RGOS
+vendor: ruijie
+priority: 20
+extends: generic-snmp
+match:
+  oidPrefixes: ["1.3.6.1.4.1.4881"]
+  descrContains: ["Ruijie", "RGOS"]
+interfaceTable:
+  name: ifTable
+  columns:
+    ifName: "1.3.6.1.2.1.31.1.1.1.1"
+    ifAlias: "1.3.6.1.2.1.31.1.1.1.18"
+metrics: []

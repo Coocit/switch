@@ -1,0 +1,11 @@
+# FortiGate 110F / FortiOS 7.6 版本层示例（最上层覆盖；仅在型号与固件版本同时匹配时生效）
+# 版本层用于承载与 FortiOS 版本相关的 OID 变化或新增指标，当前无差异项，待实机校准后补充。
+code: fortigate-110f-v7-6
+name: FortiGate 110F / FortiOS 7.6
+vendor: fortinet
+priority: 50
+extends: fortigate-110f
+match:
+  modelContains: ["110F", "FortiGate-110F"]
+  versionPrefixes: ["v7.6"]
+metrics: []
