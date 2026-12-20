@@ -298,6 +298,22 @@ export interface TopologyLinkView {
   updatedAt: number | null;
 }
 
+/** 创建手工连线请求体（POST /api/v1/topology/links）。 */
+export interface TopologyLinkCreateRequest {
+  siteId: string;
+  srcDeviceId: string;
+  srcPort: string | null;
+  dstDeviceId: string;
+  dstPort: string | null;
+}
+
+/** 更新连线请求体（PUT /api/v1/topology/links/{id}）：端口传 null 表示保持原值、传空串表示清空。 */
+export interface TopologyLinkUpdateRequest {
+  srcPort?: string | null;
+  dstPort?: string | null;
+  status?: string;
+}
+
 export interface AreaView {
   id: string;
   siteId: string;

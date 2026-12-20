@@ -1,6 +1,7 @@
 // 拓扑画布（SVG，M0 最小实现，见 08 §3.1）：
 // - 设备节点：图标色条 + 名称 + 管理地址 + 状态点；悬停显示关键信息，单击打开设备抽屉，双击进入设备详情。
-// - 连线：实线（已确认 / 手工）、虚线（候选）；可选显示端口标签。
+// - 连线：实线（已确认 / 手工）、虚线（候选）；可选显示端口标签；单击连线可选中（用于编辑 / 删除手工连线）。
+// - 连线模式：开启后单击节点依次选择源设备与目的设备（不打开设备抽屉），已选源设备高亮。
 // - 区域：半透明底框；折叠后收拢为计数徽标。
 // - 缩放：滚轮缩放、拖拽平移、工具栏“适应窗口 / 100% / 端口标签 / 图例”。
 
@@ -38,6 +39,16 @@ export interface TopologyCanvasProps {
   onOpenDetail: (deviceId: string) => void;
   onTogglePorts: () => void;
   onExpandArea?: (areaId: string) => void;
+  /** 连线模式：开启后单击节点用于选择连线两端，而不是选中设备。 */
+  linkMode?: boolean;
+  /** 连线模式下已选中的源设备。 */
+  linkSourceId?: string | null;
+  /** 连线模式下单击节点时回调（选择端点）。 */
+  onPickLinkNode?: (deviceId: string) => void;
+  /** 当前选中的连线（高亮显示）。 */
+  selectedLinkId?: string | null;
+  /** 单击连线时回调；未提供时连线不可点击。 */
+  onSelectLink?: (link: TopologyLinkView) => void;
 }
 
 export function isCandidateLink(link: TopologyLinkView): boolean {
@@ -116,6 +127,11 @@ export function TopologyCanvas({
   onOpenDetail,
   onTogglePorts,
   onExpandArea,
+  linkMode = false,
+  linkSourceId = null,
+  onPickLinkNode,
+  selectedLinkId = null,
+  onSelectLink,
 }: TopologyCanvasProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<ViewTransform>({ x: 0, y: 0, k: 1 });
@@ -319,17 +335,37 @@ export function TopologyCanvas({
             const y2 = dst.py + NODE_HEIGHT / 2;
             const candidate = isCandidateLink(link);
             const label = linkPortLabel(link);
+            const selectedLink = link.id === selectedLinkId;
             return (
-              <g key={link.id} data-testid="topology-link" data-candidate={candidate ? 'true' : 'false'}>
+              <g
+                key={link.id}
+                data-testid="topology-link"
+                data-candidate={candidate ? 'true' : 'false'}
+                data-selected={selectedLink ? 'true' : 'false'}
+                style={{ cursor: onSelectLink ? 'pointer' : 'default' }}
+                onClick={
+                  onSelectLink
+                    ? (e) => {
+                        e.stopPropagation();
+                        onSelectLink(link);
+                      }
+                    : undefined
+                }
+                onPointerDown={(e) => e.stopPropagation()}
+              >
                 <line
                   x1={x1}
                   y1={y1}
                   x2={x2}
                   y2={y2}
-                  stroke="#90a4ae"
-                  strokeWidth={1.5}
+                  stroke={selectedLink ? '#1565C0' : '#90a4ae'}
+                  strokeWidth={selectedLink ? 2.5 : 1.5}
                   strokeDasharray={candidate ? '6 4' : undefined}
                 />
+                {onSelectLink && (
+                  // 透明加宽命中线：细连线也能稳定点中
+                  <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={12} data-testid="topology-link-hit" />
+                )}
                 {showPorts && label && (
                   <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6} fontSize={11} fill="#546e7a" textAnchor="middle">
                     {label}
@@ -343,24 +379,39 @@ export function TopologyCanvas({
             const status = deviceStatusMeta(node.lastStatus);
             const ha = haRoleMeta(node.haRole);
             const selected = node.deviceId === selectedDeviceId;
+            const picking = linkMode && !!onPickLinkNode;
+            const isLinkSource = picking && node.deviceId === linkSourceId;
             const vendorModel = [node.vendor, node.model].filter(Boolean).join(' ');
+            const activate = () => {
+              if (picking) {
+                onPickLinkNode?.(node.deviceId);
+              } else {
+                onSelect(node.deviceId);
+              }
+            };
             return (
               <g
                 key={node.deviceId}
                 data-testid="topology-node"
                 data-device-id={node.deviceId}
+                data-link-source={isLinkSource ? 'true' : 'false'}
                 className="topology-node"
                 transform={`translate(${node.px},${node.py})`}
                 role="button"
                 tabIndex={0}
+                style={picking ? { cursor: 'crosshair' } : undefined}
                 aria-label={`${node.name} ${status.label}`}
-                onClick={() => onSelect(node.deviceId)}
-                onDoubleClick={() => onOpenDetail(node.deviceId)}
+                onClick={activate}
+                onDoubleClick={() => {
+                  if (!picking) {
+                    onOpenDetail(node.deviceId);
+                  }
+                }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onSelect(node.deviceId);
+                    activate();
                   }
                 }}
               >
@@ -372,8 +423,8 @@ export function TopologyCanvas({
                   height={NODE_HEIGHT}
                   rx={6}
                   fill="#fff"
-                  stroke={selected ? '#1565C0' : '#d9d9d9'}
-                  strokeWidth={selected ? 2 : 1}
+                  stroke={isLinkSource ? '#fa8c16' : selected ? '#1565C0' : '#d9d9d9'}
+                  strokeWidth={isLinkSource || selected ? 2 : 1}
                 />
                 <rect width={4} height={NODE_HEIGHT} rx={2} fill={status.color} />
                 <circle cx={NODE_WIDTH - 14} cy={14} r={5} fill={status.color} />
