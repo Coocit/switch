@@ -5,6 +5,42 @@
 
 ## [未发布]
 
+## [0.1.0-m0.3] edge Go 边缘端与内部请求 gzip 解压
+
+### 新增
+- Go 边缘端模块 `edge/`（`github.com/coocit/switch/edge`，Go 1.22）：单文件二进制 `netops-edge`，子命令 `collector` / `agent` / `install` / `uninstall` / `upgrade` / `version`。
+- `internal/protocol`：内部协议类型（统一信封、`job/v0`、`result/v0`、注册/心跳/结果/同步、隧道同步、Agent 指标与注册应答），字段与中心 `platform-api` 对齐，未知字段忽略。
+- `internal/policy`：档位判定（TRADING / POST_CLOSE / STANDARD / NIGHT，与中心 `SlotPolicyService` 规则一致）、`SlotParams` 归一化与默认值、本地策略副本 `Store`（中心快照未过 `nextSwitchAt` 时优先，原子落盘，损坏文件改名 `.corrupt` 后回退默认）。
+- `internal/queue`：本地断网缓存队列（分片 NDJSON 文件、`DedupID` 去重、容量 500MB / 保留 72h 淘汰、分片压实、`Pending` / `Ack` / `Enforce`、重启扫描恢复并跳过损坏行）。
+- `internal/collector`：SNMP v1 / v2c / v3 执行器（get / walk / table，重试与线性退避，失败结果错误码 TIMEOUT / AUTH / UNREACHABLE / PARSE，消息截断 256 字符）；ICMP（udp4 / raw）与 TCP 探测及自动降级；按档位过滤操作的调度器（交易时段恒不允许 walk / table、同设备只调度一个作业、交易时段按最小请求间隔串行发起）；Runner 并发执行并入队。
+- `internal/client`：direct 模式出站客户端（`/internal/v1/register|ping|heartbeat|results|sync`，采集器令牌头、`X-Trace-Id`、结果与同步请求体 gzip、单批 ≤1000 条、统一信封与 `APIError` 映射、TLS 1.2+ 可选 mTLS）；ssh_tunnel 模式回环 HTTPS 服务（仅 `127.0.0.1:8443`，恒定时间校验 `X-Site-Token`，未配置令牌拒绝全部请求，仅开放 ping / heartbeat / sync，其它路径 404，8 MiB 请求体上限，优雅关闭）。
+- `internal/agent`：主机指标采样（CPU / 内存 / 负载 / 运行时长 / 磁盘 / 网络 / 进程 TopN，子项失败容忍）；采样策略（交易时段周期 [120,300] 秒并暂停进程 TopN；自身 CPU / 内存超过 `resourceLimit` 时周期翻倍并暂停 TopN）；上报客户端（gzip、`X-Agent-Id` / `X-Agent-Token`，401 时用注册令牌自动重新注册并重试）；8444 接入服务（mTLS `RequireAndVerifyClientCert`、站点级注册令牌、Agent 令牌只存 SHA-256 到 `agents.json`、保留最新指标快照）；身份文件 0600 原子读写。
+- `internal/config`：`config.yaml` / `agent.yaml` 解析与校验；密钥引用解析（`secret://` 映射与环境变量 `NETOPS_SECRET_<KEY>`、`env://`、`file://`）；SNMP 本地凭据映射（`credentialRef` → 凭据，`default` 兜底，错误信息不回显密钥值）。
+- `internal/installer`：systemd 单元生成（加固项 `NoNewPrivileges` / `ProtectSystem=strict` / `ProtectHome` / `PrivateTmp` / `RestrictAddressFamilies` / `LimitNOFILE=65536`，用户级单元去掉 `User/Group/Protect*`）；安装（目录、`msrm` 用户、二进制原子复制、单元、ICMP sysctl → setcap → 降级、SELinux `restorecon`、firewalld 放行 8444/tcp、`systemctl enable --now`）；卸载（默认保留数据与配置目录，`--purge` 清理）。
+- `internal/upgrade`：人工离线升级（TRADING 档位拒绝、SHA-256 + Ed25519 验签且内置公钥为空时 fail closed、备份 `/opt/netops/prev/netops-edge.prev`、原子替换、`systemctl restart`、进程存活 + 可选健康端点连续稳定 2 秒、失败自动回滚、成功记录 `upgrade-record.json`）。
+- `platform-api`：新增 `GzipRequestFilter`（顺序 `HIGHEST_PRECEDENCE + 5`），对 `/internal/v1/` 且 `Content-Encoding: gzip`（或 `x-gzip`）的请求解压后交给控制器；压缩体上限 8 MiB、解压后上限 16 MiB（超限 413 NOP-1001），非法 gzip 返回 400 NOP-1001，响应沿用统一信封并带 traceId；解压后对控制器隐藏 `Content-Encoding` 头。
+- `edge/README.md`：子命令、配置、隧道回环服务与 Agent 接入协议、升级包格式、构建与测试说明。
+
+### 变更
+- `platform-api` 的 `/internal/v1/results` 与 `/internal/v1/sync` 现可接收边缘端发送的 gzip 压缩请求体（此前只接受明文 JSON）。
+- `config.ValidateLoopbackAddr` 增加端口范围校验（1–65535），`127.0.0.1:99999`、端口 0 等非法值被拒绝。
+- `installer` 的 ICMP 处理在写入 sysctl 配置前先检查 `sysctl` 命令是否存在，不存在时直接尝试 `setcap`。
+- `cmd/edge` 的 SNMP 会话工厂改为包级变量 `snmpFactory`，便于端到端测试注入假实现；`agent/reporter.go` 清理占位导入。
+
+### 未包含 / 待校准
+- 未实现 Syslog（UDP 514）与 SNMP Trap（UDP 162）接收解析（`internal/syslog`、`internal/trap`，属 M2）。
+- 未实现中心侧隧道管理器 `TunnelManager`（Java，SSH `-L`），`ssh_tunnel` 站点尚未与真实中心完成隧道联调（属 M0-5）。
+- 未实现 Windows 服务安装（`install --role agent` 仅支持 systemd）。
+- 未在真实网络设备上执行 SNMP 采集，未在 Rocky 8.7 实机上验证安装脚本的 systemd / SELinux / firewalld / setcap 路径；以上仅通过单元测试、模拟中心（httptest）、模拟 SNMP 与假命令执行器验证。
+- 隧道模式 `jobs` 为完整快照语义（空数组清空作业表）；升级包签名格式（`<pkg>.sig` 为 Base64 Ed25519 签名、`SHA256SUMS` 为 `<hex>  <文件名>`）为本增量自定，待写入部署手册修订。
+
+### 验证
+- `go vet ./...`（`edge/`）：无告警。
+- `go test ./...` 与 `go test -race ./...`（`edge/`）：9 个含测试的包共 103 个顶层用例、118 个子用例，合计 221 个全部通过（0 失败、0 跳过）。
+- `mvn -B test`（`platform` 根目录）：platform-core 102 个用例、platform-api 41 个用例（含 `GzipRequestFilterTest` 10 个、`PlatformApiIntegrationTest` 18 个端到端用例），合计 143 个全部通过，BUILD SUCCESS。
+- 端到端（进程内）：`cmd/edge` 以 httptest 模拟中心验证 direct 模式「注册 → 心跳取作业 → 假 SNMP 执行 → 本地队列 → gzip 上报 → 确认出队」；以真实 TLS 证书验证 ssh_tunnel 模式回环服务「站点令牌认证 → 下发策略与作业 → 同步应答带回结果并出队」；以真实 mTLS 握手验证 8444 接入「无证书 / 非受信任 CA 握手失败、受信任证书成功」。
+- 未实机验证：真实 SNMP 设备、真实中心 + 真实 SSH 隧道、Rocky 8.7 安装与升级（systemctl / SELinux / firewalld / setcap / 健康检查回滚）。
+
 ## [0.1.0-m0.2] platform-api 接口层与内部采集协议
 
 ### 新增
